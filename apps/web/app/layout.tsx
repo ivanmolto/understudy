@@ -1,27 +1,40 @@
-import type { Metadata } from "next";
-import type { ReactNode } from "react";
+import type { Metadata, Viewport } from "next";
+import type { CSSProperties, ReactNode } from "react";
+import { displayFont, monoFont } from "./_brand/fonts";
+import { palette, paletteCssVars } from "./_brand/palette";
+import "./globals.css";
+
+// Social cards need absolute URLs. On Vercel the production host comes from the
+// environment, so nothing here names the domain.
+const productionHost = process.env.VERCEL_PROJECT_PRODUCTION_URL;
 
 export const metadata: Metadata = {
+  metadataBase: new URL(productionHost ? `https://${productionHost}` : "http://localhost:3000"),
   title: "Understudy",
   description: "When your agent goes down, the show goes on.",
+  applicationName: "Understudy",
+  openGraph: {
+    title: "Understudy",
+    description: "When your agent goes down, the show goes on.",
+    siteName: "Understudy",
+    type: "website",
+  },
+  twitter: { card: "summary_large_image" },
+};
+
+export const viewport: Viewport = {
+  themeColor: palette.stage,
+  colorScheme: "dark",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
-      <body
-        style={{
-          margin: 0,
-          minHeight: "100vh",
-          display: "grid",
-          placeItems: "center",
-          fontFamily: "ui-sans-serif, system-ui, sans-serif",
-          background: "#0f0f10",
-          color: "#f2f2f2",
-        }}
-      >
-        {children}
-      </body>
+    <html
+      lang="en"
+      className={`${displayFont.variable} ${monoFont.variable}`}
+      style={paletteCssVars() as CSSProperties}
+    >
+      <body>{children}</body>
     </html>
   );
 }
