@@ -525,6 +525,54 @@ export async function grantStageManager(args: {
  * The Stage Manager runs both through ONE `createSerialQueue()`, and only one Stage Manager instance runs per stage.
  * Takes no mainnet go-gate: the Stage Manager doesn't run on mainnet (records only), so it is refused there.
  */
+/** Why writeOwnedAccount refused, before any tx: the caller's consent, the endorser, or the stage's own records. */
+export type OwnedAccountRefusalKind = "consent" | "endorser" | "records";
+
+/** writeOwnedAccount's refusals (nothing was sent). Anything else it throws (RPC, a reverted tx) may pass on a retry. */
+export class OwnedAccountRefused extends Error {
+  override name = "OwnedAccountRefused";
+  constructor(
+    readonly kind: OwnedAccountRefusalKind,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** By name and shape, not `instanceof`: the apps may load a second copy of this package (source vs dist). */
+export const isOwnedAccountRefused = (e: unknown): e is OwnedAccountRefused =>
+  e instanceof Error && e.name === "OwnedAccountRefused" && typeof (e as { kind?: unknown }).kind === "string";
+
+/** A cast member's role on `understudy-on-stage` (the role writeOwnedAccount requires of an endorser). */
+export const readCastRole = (client: Client, resolver: Address, account: Address, opts: ReadOpts = {}) =>
+  readRoles(client, resolver, keyResource(ON_STAGE_KEY), account, opts);
+
+/**
+ * The cast keys of a stage, from ENS: every member in `understudy-cast` whose `addr` holds ROLE_SET_TEXT on
+ * `understudy-on-stage`. The Stage Manager uses it as a cheap pre-filter (writeOwnedAccount re-reads the endorser's
+ * role at write time). Throws if `understudy-cast` is malformed; members without an addr are skipped.
+ */
+export async function readCastKeys(client: Client, name: string, opts: ReadOpts = {}): Promise<Address[]> {
+  const cast = parseCast(await readText(client, name, CAST_KEY, opts));
+  if (!cast.ok) throw new Error(`${CAST_KEY} is malformed: ${cast.reason}`);
+  const resolver = await findResolver(client, name, opts);
+  const keys = await Promise.all(
+    cast.value.map(async ({ member }) => {
+      let key: Address | undefined;
+      try {
+        key = decodeEvmAddrBytes(await readAddr(client, member, 60n, opts));
+      } catch {
+        return undefined; // no resolver or a malformed addr: not a usable cast key
+      }
+      if (!key) return undefined;
+      return ((await readCastRole(client, resolver, key, opts)) & ROLE.SET_TEXT) !== 0n ? key : undefined;
+    }),
+  );
+  return keys.filter((k): k is Address => k !== undefined);
+}
+
+const feeOf = (r: { gasUsed: bigint; effectiveGasPrice: bigint }) => r.gasUsed * r.effectiveGasPrice;
+
 export async function writeOwnedAccount(args: {
   client: Client;
   stageManager: Signer;
@@ -534,14 +582,16 @@ export async function writeOwnedAccount(args: {
   maxWindowSeconds?: bigint;
   now?: bigint;
   log?: Logger;
-}): Promise<{ hash: Hex; accounts: Address[]; endorsedBy: Address }> {
+}): Promise<{ hash: Hex; accounts: Address[]; endorsedBy: Address; feeWei: bigint }> {
   const { client, name, log } = args;
   const bundle = { ...args.bundle, accountChainId: BigInt(args.bundle.accountChainId) };
   const network = await networkOf(client);
   const account = getAddress(bundle.account);
   const now = args.now ?? nowSeconds();
   const maxWindow = args.maxWindowSeconds ?? 2n * 3600n;
-  if (bundle.expiresAt - now > maxWindow) throw new Error(`consent for ${account} runs past the ${maxWindow}s window`);
+  if (bundle.expiresAt - now > maxWindow) {
+    throw new OwnedAccountRefused("consent", `consent for ${account} runs past the ${maxWindow}s window`);
+  }
   const check = await verifyConsent({
     recordsChainId: network.chainId,
     name,
@@ -551,18 +601,18 @@ export async function writeOwnedAccount(args: {
     now,
     accountClient: bundle.accountChainId === BigInt(network.chainId) ? client : undefined,
   });
-  if (!check.ok) throw new Error(`consent for ${account} rejected: ${check.reason}`);
+  if (!check.ok) throw new OwnedAccountRefused("consent", `consent for ${account} rejected: ${check.reason}`);
 
   const endorser = await recoverEndorser(
     { recordsChainId: network.chainId, name, accountChainId: bundle.accountChainId, account, expiresAt: bundle.expiresAt },
     bundle.endorsement,
   );
-  if (!endorser.ok) throw new Error(`consent for ${account} rejected: ${endorser.reason}`);
+  if (!endorser.ok) throw new OwnedAccountRefused("endorser", `consent for ${account} rejected: ${endorser.reason}`);
   const resolver = await findResolver(client, name);
-  const castRole = await readRoles(client, resolver, keyResource(ON_STAGE_KEY), endorser.value);
+  const castRole = await readCastRole(client, resolver, endorser.value);
   log?.(`endorsement of ${account} by ${endorser.value}: roles(${ON_STAGE_KEY}, ${endorser.value}) = ${hex(castRole)}`);
   if ((castRole & ROLE.SET_TEXT) === 0n) {
-    throw new Error(`consent for ${account} rejected: endorser ${endorser.value} is not a cast member of ${name}`);
+    throw new OwnedAccountRefused("endorser", `consent for ${account} rejected: endorser ${endorser.value} is not a cast member of ${name}`);
   }
 
   const [listRaw, chainsRaw] = await Promise.all([
@@ -570,9 +620,9 @@ export async function writeOwnedAccount(args: {
     readData(client, name, ACCOUNTS_CHAINS_KEY),
   ]);
   const list = decodeAccountList(listRaw);
-  if (!list.ok) throw new Error(`${accountsKey(bundle.accountChainId)} is malformed: ${list.reason}`);
+  if (!list.ok) throw new OwnedAccountRefused("records", `${accountsKey(bundle.accountChainId)} is malformed: ${list.reason}`);
   const chains = decodeAccountsChains(chainsRaw);
-  if (!chains.ok) throw new Error(`${ACCOUNTS_CHAINS_KEY} is malformed: ${chains.reason}`);
+  if (!chains.ok) throw new OwnedAccountRefused("records", `${ACCOUNTS_CHAINS_KEY} is malformed: ${chains.reason}`);
 
   const proof = encodeProof({ expiresAt: bundle.expiresAt, signature: bundle.signature });
   const calls: Hex[] = [setDataCall(name, proofKey(bundle.accountChainId, account), proof)];
@@ -591,7 +641,7 @@ export async function writeOwnedAccount(args: {
     },
     { log },
   );
-  return { hash: receipt.transactionHash, accounts, endorsedBy: endorser.value };
+  return { hash: receipt.transactionHash, accounts, endorsedBy: endorser.value, feeWei: feeOf(receipt) };
 }
 
 /**
@@ -607,7 +657,7 @@ export async function pruneExpiredAccounts(args: {
   accountChainId: bigint;
   now?: bigint;
   log?: Logger;
-}): Promise<{ hash?: Hex; kept: Address[]; removed: { account: Address; reason: string }[] }> {
+}): Promise<{ hash?: Hex; feeWei?: bigint; kept: Address[]; removed: { account: Address; reason: string }[] }> {
   const { client, name, accountChainId, log } = args;
   const network = await networkOf(client);
   const owned = await readOwnedAccounts(client, name, network, accountChainId, {
@@ -630,5 +680,5 @@ export async function pruneExpiredAccounts(args: {
     { to: resolver, data: multicall(calls), label: `pruneExpiredAccounts: ${removed.length} removed, ${kept.length} kept` },
     { log },
   );
-  return { hash: receipt.transactionHash, kept, removed };
+  return { hash: receipt.transactionHash, feeWei: feeOf(receipt), kept, removed };
 }
