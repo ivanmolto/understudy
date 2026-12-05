@@ -81,3 +81,56 @@ export async function makeConsentBundle(
     endorsement,
   };
 }
+
+// ---------- wire format (cast → Stage Manager over HTTP) ----------
+
+/** A ConsentBundle as JSON: chain id and expiry as base-10 strings (JSON has no bigint). */
+export type ConsentBundleJson = {
+  account: string;
+  accountChainId: string;
+  expiresAt: string;
+  signature: string;
+  endorsement: string;
+};
+
+export const bundleToJson = (b: ConsentBundle): ConsentBundleJson => ({
+  account: getAddress(b.account),
+  accountChainId: BigInt(b.accountChainId).toString(10),
+  expiresAt: b.expiresAt.toString(10),
+  signature: b.signature,
+  endorsement: b.endorsement,
+});
+
+const HEX = /^0x(?:[0-9a-fA-F]{2})*$/;
+const UINT = /^(?:0|[1-9][0-9]{0,77})$/;
+
+/** Parse a bundle posted to the Stage Manager. Shape only: what it proves is checked by writeOwnedAccount. */
+export function bundleFromJson(value: unknown): Decoded<ConsentBundle> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return { ok: false, reason: "bundle is not an object" };
+  const v = value as Record<string, unknown>;
+  for (const k of ["account", "accountChainId", "expiresAt", "signature", "endorsement"] as const) {
+    if (typeof v[k] !== "string") return { ok: false, reason: `bundle.${k} must be a string` };
+  }
+  const s = v as Record<keyof ConsentBundleJson, string>;
+  let account: Address;
+  try {
+    account = getAddress(s.account);
+  } catch {
+    return { ok: false, reason: "bundle.account is not an address" };
+  }
+  if (!UINT.test(s.accountChainId) || s.accountChainId === "0") return { ok: false, reason: "bundle.accountChainId must be a positive base-10 integer" };
+  if (!UINT.test(s.expiresAt)) return { ok: false, reason: "bundle.expiresAt must be a base-10 integer" };
+  for (const k of ["signature", "endorsement"] as const) {
+    if (!HEX.test(s[k]) || s[k].length < 4 || s[k].length > 2 + 2 * 1024) return { ok: false, reason: `bundle.${k} must be 1–1024 bytes of hex` };
+  }
+  return {
+    ok: true,
+    value: {
+      account,
+      accountChainId: BigInt(s.accountChainId),
+      expiresAt: BigInt(s.expiresAt),
+      signature: s.signature as Hex,
+      endorsement: s.endorsement as Hex,
+    },
+  };
+}

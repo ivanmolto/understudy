@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { makeConsentBundle, recoverEndorser, signEndorsement, verifyConsent } from "../src/index.js";
+import { bundleFromJson, bundleToJson, makeConsentBundle, recoverEndorser, signEndorsement, verifyConsent } from "../src/index.js";
 
 const STAGE = "scribe.understudy.eth";
 const SEPOLIA = 11155111;
@@ -46,5 +46,37 @@ describe("cast endorsement of a hot wallet", () => {
     await expect(
       makeConsentBundle(castKey, castKey, { recordsChainId: SEPOLIA, name: STAGE, accountChainId: SEPOLIA, expiresAt }),
     ).rejects.toThrow(/must not be the cast key/);
+  });
+});
+
+describe("consent bundle wire format", () => {
+  it("round-trips through JSON", async () => {
+    const castKey = privateKeyToAccount(generatePrivateKey());
+    const hot = privateKeyToAccount(generatePrivateKey());
+    const expiresAt = BigInt(Math.floor(Date.now() / 1000)) + 3600n;
+    const b = await makeConsentBundle(hot, castKey, { recordsChainId: SEPOLIA, name: STAGE, accountChainId: SEPOLIA, expiresAt });
+    const wire = JSON.parse(JSON.stringify(bundleToJson(b)));
+    expect(wire.expiresAt).toBe(expiresAt.toString());
+    expect(bundleFromJson(wire)).toEqual({ ok: true, value: { ...b, accountChainId: BigInt(SEPOLIA) } });
+  });
+
+  it("rejects malformed shapes without guessing", () => {
+    const good = { account: privateKeyToAccount(generatePrivateKey()).address, accountChainId: "11155111", expiresAt: "1", signature: "0x01", endorsement: "0x02" };
+    expect(bundleFromJson(good).ok).toBe(true);
+    for (const bad of [
+      null,
+      [],
+      { ...good, account: "0x12" },
+      { ...good, accountChainId: 11155111 },
+      { ...good, accountChainId: "0" },
+      { ...good, accountChainId: "011155111" },
+      { ...good, expiresAt: "-1" },
+      { ...good, expiresAt: "1e9" },
+      { ...good, signature: "0x" },
+      { ...good, signature: "0x123" },
+      { ...good, endorsement: `0x${"00".repeat(1025)}` },
+    ]) {
+      expect(bundleFromJson(bad).ok).toBe(false);
+    }
   });
 });

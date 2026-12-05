@@ -132,7 +132,8 @@ describe(`packages/ens on a Sepolia fork (${STAGE})`, () => {
     expect(v.payment.payees).toHaveLength(1);
     expect(v.payment.payees[0]).toMatchObject({ chainId: 84532n, coinType: 0x80014a34n });
     expect(v.payment.payees[0]?.address).toBeDefined();
-    expect(v.ownedAccounts[0]).toMatchObject({ chainId: SEPOLIA, list: { ok: true, value: [] } });
+    // From T5 the live list holds the cast's current hot wallets: only its shape is fixed.
+    expect(v.ownedAccounts[0]).toMatchObject({ chainId: SEPOLIA, list: { ok: true } });
   });
 
   it("resolvePayment pays by name: ENSIP-31 entry → addr(coinType)", async () => {
@@ -302,6 +303,11 @@ describe(`packages/ens on a Sepolia fork (${STAGE})`, () => {
 
   it("ENSIP-28: the Stage Manager lists hot wallets with verified consent, rejects bad ones, prunes lapsed ones", async () => {
     const now = await chainNow();
+    const smSigner = signerOf(sm);
+    // Start from an empty list whatever Sepolia holds (from T5 the live cast keeps wallets listed): on the fork, prune
+    // as if three years had passed, which lapses every consent.
+    await pruneExpiredAccounts({ client, stageManager: smSigner, name: STAGE, accountChainId: SEPOLIA, now: now + 3n * 366n * 86400n });
+    expect((await resolveStage(client, STAGE, { now })).ownedAccounts[0]?.list).toEqual({ ok: true, value: [] });
     const h1 = privateKeyToAccount(generatePrivateKey());
     const h2 = privateKeyToAccount(generatePrivateKey());
     const rogue = privateKeyToAccount(generatePrivateKey());
@@ -309,7 +315,6 @@ describe(`packages/ens on a Sepolia fork (${STAGE})`, () => {
     // Cast members m1 (lead) and m3 (u2) endorse their hot wallets; m2 was revoked above.
     const c1 = await makeConsentBundle(h1, m1, at(now + 7200n));
     const c2 = await makeConsentBundle(h2, m3, at(now + 3600n));
-    const smSigner = signerOf(sm);
     const w1 = await writeOwnedAccount({ client, stageManager: smSigner, name: STAGE, bundle: c1, now, log: logger });
     expect(w1.endorsedBy).toBe(m1.address);
     expect(log.some((l) => l === `endorsement of ${h1.address} by ${m1.address}: roles(understudy-on-stage, ${m1.address}) = 0x10`)).toBe(true);

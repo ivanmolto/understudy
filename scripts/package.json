@@ -9,7 +9,8 @@
     "gen-keys": "tsx gen-keys.ts",
     "bootstrap": "tsx --conditions=understudy-source bootstrap-stage.ts",
     "fund-cast": "tsx --conditions=understudy-source fund-cast.ts",
-    "revoke-member": "tsx --conditions=understudy-source revoke-member.ts"
+    "revoke-member": "tsx --conditions=understudy-source revoke-member.ts",
+    "ensip28-check": "tsx --conditions=understudy-source ensip28-check.ts"
   },
   "dependencies": {
     "@understudy/ens": "workspace:*",

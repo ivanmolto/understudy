@@ -124,19 +124,26 @@ export {
   ENDORSEMENT_DOMAIN_NAME,
   ENDORSEMENT_DOMAIN_VERSION,
   ENDORSEMENT_TYPES,
+  bundleFromJson,
+  bundleToJson,
   endorsementTypedData,
   makeConsentBundle,
   recoverEndorser,
   signEndorsement,
   type ConsentBundle,
+  type ConsentBundleJson,
 } from "./endorsement.js";
 
 // Stage helpers.
 export {
   grantCastRoles,
   grantStageManager,
+  OwnedAccountRefused,
+  isOwnedAccountRefused,
   isVerifiedSigner,
   pruneExpiredAccounts,
+  readCastKeys,
+  readCastRole,
   readRoles,
   resolvePayment,
   resolveStage,
@@ -146,6 +153,7 @@ export {
   takeStage,
   writeOwnedAccount,
   type OwnedAccount,
+  type OwnedAccountRefusalKind,
   type PaymentTarget,
   type StageView,
   type TakeStageResult,
@@ -179,3 +187,6 @@ export {
   type ResponsePayment,
   type SignedResponse,
 } from "./response.js";
+
+// ENSIP-28 history: every write to accounts[<chainId>], with the wallets added and dropped (rotations on-chain).
+export { ownedAccountsTimeline, type OwnedAccountsEntry } from "./owned-timeline.js";
