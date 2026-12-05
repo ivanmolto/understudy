@@ -1,0 +1,7 @@
+.env
+CLAUDE.md
+understudy-briefing.md
+understudy-plan.md
+notes/
+node_modules/
+*.local.json
