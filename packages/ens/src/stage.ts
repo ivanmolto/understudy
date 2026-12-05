@@ -43,6 +43,7 @@ import { CAST_KEYS, ROLE, ROOT_RESOURCE, keyResource, type CastKey } from "./rol
 import {
   CAST_KEY,
   ON_STAGE_KEY,
+  encodeCast,
   encodeOnStage,
   lineUp,
   normalizeReason,
@@ -411,23 +412,37 @@ export async function grantCastRoles(args: {
 }
 
 /**
- * Owner removes a cast member (e.g. a key leaked): revokes every bit it holds on the three CAST_KEYS in one
- * multicall, logging roles before and after. Its next write reverts; the others are unaffected.
+ * Owner removes a cast member (e.g. a key leaked), in one multicall: revokes every bit the key holds on the three
+ * CAST_KEYS and drops `memberName` from `understudy-cast`. Logs roles before and after. Its next write reverts; the
+ * others are unaffected. Dropping it from the cast matters as much as the revoke: the understudies derive their line
+ * from `understudy-cast` (a revoked member left in it would keep its place, and every failover would wait out its
+ * failed audition), and they treat an on-stage member that is no longer in the cast as down without probing it, so a
+ * revoked member on stage is replaced within one detection cycle even if its server (maybe the leaked key's new owner)
+ * keeps answering. Revoking does not unlist the hot wallets it already listed under ENSIP-28 (they lapse in ≤ 2 h).
  */
 export async function revokeMember(args: {
   client: Client;
   owner: Signer;
   name: string;
   member: Address;
+  /** The member's ENS name as listed in `understudy-cast` (e.g. u1.scribe.<ns>.eth). */
+  memberName: string;
   log?: Logger;
   /** Mainnet only: Ivan's go-gate. Without it the revoke is refused on mainnet. */
   mainnetGo?: MainnetGo;
-}): Promise<RoleRow[]> {
-  const { client, owner, name, log, mainnetGo } = args;
+}): Promise<{ rows: RoleRow[]; cast: { before: string[]; after: string[] } }> {
+  const { client, owner, name, memberName, log, mainnetGo } = args;
   const member = getAddress(args.member);
   const resolver = await findResolver(client, name);
   const before = await castRoleRows(client, resolver, member, log, "before revoke");
   if (before.root !== 0n) throw new Error(`${member} holds root roles ${hex(before.root)} on ${name}: stop and report`);
+  const castBefore = parseCast(await readText(client, name, CAST_KEY));
+  if (!castBefore.ok) throw new Error(`understudy-cast of ${name} is malformed (${castBefore.reason}): fix it before revoking`);
+  const remaining = castBefore.value.filter((c) => c.member !== memberName);
+  log?.(`understudy-cast before revoke: ${castBefore.value.map((c) => `${c.priority}:${c.member}`).join(" ") || "(empty)"}`);
+  if (remaining.length === castBefore.value.length) log?.(`${memberName} is not in understudy-cast: roles only`);
+  else if (remaining.length === 0) log?.(`⚠️ ${memberName} was the last cast member: nobody is left to take over`);
+
   const calls = before.rows
     .filter((r) => r.bitmap !== 0n)
     .map((r) =>
@@ -437,13 +452,26 @@ export async function revokeMember(args: {
         args: [keyResource(r.key), r.bitmap, member],
       }),
     );
+  if (remaining.length !== castBefore.value.length) calls.push(setTextCall(name, CAST_KEY, encodeCast(remaining)));
   if (calls.length) {
-    await sendTx(client, owner, { to: resolver, data: multicall(calls), label: `revokeMember ${member} (${calls.length} keys)` }, { log, mainnetGo });
+    await sendTx(
+      client,
+      owner,
+      { to: resolver, data: multicall(calls), label: `revokeMember ${memberName} ${member} (${calls.length} calls)` },
+      { log, mainnetGo },
+    );
   }
   const after = await castRoleRows(client, resolver, member, log, "after revoke");
   const rows = before.rows.map((r, i) => ({ key: r.key, before: r.bitmap, after: after.rows[i]!.bitmap }));
   for (const r of rows) if (r.after !== 0n) throw new Error(`${member} still holds ${hex(r.after)} on ${r.key}`);
-  return rows;
+  const castAfter = parseCast(await readText(client, name, CAST_KEY));
+  if (!castAfter.ok) throw new Error(`understudy-cast is malformed after the revoke: ${castAfter.reason}`);
+  if (castAfter.value.some((c) => c.member === memberName)) throw new Error(`${memberName} is still in understudy-cast`);
+  log?.(`understudy-cast after revoke: ${castAfter.value.map((c) => `${c.priority}:${c.member}`).join(" ") || "(empty)"}`);
+  return {
+    rows,
+    cast: { before: castBefore.value.map((c) => c.member), after: castAfter.value.map((c) => c.member) },
+  };
 }
 
 /**

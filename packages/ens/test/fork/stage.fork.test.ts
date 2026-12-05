@@ -221,9 +221,12 @@ describe(`packages/ens on a Sepolia fork (${STAGE})`, () => {
     }
   });
 
-  it("revokeMember: a revoked member is refused on-chain, the others still write", async () => {
-    const rows = await revokeMember({ client, owner, name: STAGE, member: m2.address, log: logger });
+  it("revokeMember: a revoked member is refused on-chain and dropped from the cast, the others still write", async () => {
+    const { rows, cast } = await revokeMember({ client, owner, name: STAGE, member: m2.address, memberName: U1, log: logger });
     expect(rows.map((r) => [r.before, r.after])).toEqual([[ROLE.SET_TEXT, 0n], [ROLE.SET_TEXT, 0n], [ROLE.SET_TEXT, 0n]]);
+    expect(cast).toEqual({ before: [LEAD, U1, U2], after: [LEAD, U2] });
+    const cv = await resolveStage(client, STAGE);
+    expect(cv.cast).toMatchObject({ ok: true, value: [{ member: LEAD, priority: 1 }, { member: U2, priority: 3 }] });
     const v = await resolveStage(client, STAGE);
     const term = v.onStage.ok ? v.onStage.value!.term : -1;
     await expect(

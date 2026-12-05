@@ -8,7 +8,8 @@
     "test": "vitest run",
     "gen-keys": "tsx gen-keys.ts",
     "bootstrap": "tsx --conditions=understudy-source bootstrap-stage.ts",
-    "fund-cast": "tsx --conditions=understudy-source fund-cast.ts"
+    "fund-cast": "tsx --conditions=understudy-source fund-cast.ts",
+    "revoke-member": "tsx --conditions=understudy-source revoke-member.ts"
   },
   "dependencies": {
     "@understudy/ens": "workspace:*",
