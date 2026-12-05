@@ -190,3 +190,17 @@ export {
 
 // ENSIP-28 history: every write to accounts[<chainId>], with the wallets added and dropped (rotations on-chain).
 export { ownedAccountsTimeline, type OwnedAccountsEntry } from "./owned-timeline.js";
+
+// Upstash Redis over REST (any host, Vercel serverless) and the Audience call log the site reads (T6/T8a).
+export { UpstashError, upstash, upstashFromEnv, type Upstash, type UpstashCreds } from "./upstash.js";
+export {
+  CALL_LOG_DEFAULT_MAX,
+  CALL_LOG_KEY,
+  CALL_LOG_VERSION,
+  parseCallLogEntry,
+  pushCallLog,
+  readCallLog,
+  summarizeCallLog,
+  type CallLogEntry,
+  type CallLogSummary,
+} from "./call-log.js";

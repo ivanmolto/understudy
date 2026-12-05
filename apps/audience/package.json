@@ -7,8 +7,9 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "dev": "tsx watch --conditions=understudy-source src/main.ts",
-    "start": "node dist/main.js"
+    "dev": "tsx --conditions=understudy-source src/main.ts",
+    "start": "node --enable-source-maps dist/main.js",
+    "report": "tsx --conditions=understudy-source src/report.ts"
   },
   "dependencies": {
     "@understudy/ens": "workspace:*",

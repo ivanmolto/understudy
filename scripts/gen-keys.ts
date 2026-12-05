@@ -4,6 +4,7 @@
  *
  *   pnpm --filter @understudy/scripts gen-keys              # 3 cast member keys + the Stage Manager key
  *   pnpm --filter @understudy/scripts gen-keys --treasury   # also a treasury key, and TREASURY_ADDRESS from it
+ *   pnpm --filter @understudy/scripts gen-keys --audience   # also the Audience's payer key (T6; fund it with Base Sepolia USDC)
  */
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { ENV_FILE, MEMBERS, STAGE_MANAGER_KEY_VAR, fillEnv } from "./lib/env.js";
@@ -11,6 +12,7 @@ import { ENV_FILE, MEMBERS, STAGE_MANAGER_KEY_VAR, fillEnv } from "./lib/env.js"
 const names: string[] = [...MEMBERS.map((m) => m.keyVar), STAGE_MANAGER_KEY_VAR];
 const withTreasury = process.argv.includes("--treasury");
 if (withTreasury) names.push("TREASURY_PRIVATE_KEY");
+if (process.argv.includes("--audience")) names.push("AUDIENCE_PRIVATE_KEY");
 
 const values: Record<string, string> = {};
 for (const n of names) if (!process.env[n]) values[n] = generatePrivateKey();
