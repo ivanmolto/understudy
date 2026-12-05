@@ -7,11 +7,11 @@
  * its cast key, and a write whose sender isn't that key is flagged. Nothing here is repaired or hidden.
  */
 import { getAddress, isAddressEqual, type Address, type Client, type Hex } from "viem";
-import { getContractEvents, getTransaction } from "viem/actions";
-import { permissionedResolverAbi } from "./abi.js";
+import { getTransaction } from "viem/actions";
 import { endpointKey } from "./agent.js";
 import { decodeEvmAddrBytes } from "./payment.js";
-import { findResolver, readAddr } from "./read.js";
+import { readAddr } from "./read.js";
+import { stageTextLogs, type LogScanOpts } from "./registrations.js";
 import { ON_STAGE_KEY, parseOnStage, type OnStage } from "./stage-records.js";
 import type { Decoded } from "./accounts.js";
 
@@ -47,7 +47,8 @@ export type TimelineEntry = {
 };
 
 /**
- * Every `understudy-on-stage` write on `name`'s resolver between `fromBlock` and `toBlock` (default latest), oldest
+ * Every `understudy-on-stage` write on `name`'s resolver between `fromBlock` (default: the resolver's deploy block)
+ * and `toBlock` (default latest), oldest
  * first. Flags: a sender that isn't the named member's key, a member name with no key, a malformed or cleared record,
  * and a term that didn't go up by exactly 1 (a second write at the same term is a race the last writer won).
  * A term-0 write is the owner's bootstrap and isn't expected to come from the member.
@@ -55,19 +56,11 @@ export type TimelineEntry = {
 export async function takeoverTimeline(
   client: Client,
   name: string,
-  opts: { fromBlock: bigint; toBlock?: bigint; memberKey?: MemberKeyLookup },
+  opts: LogScanOpts & { toBlock?: bigint; memberKey?: MemberKeyLookup } = {},
 ): Promise<TimelineEntry[]> {
-  const resolver = await findResolver(client, name);
   const mcpKey = endpointKey("mcp");
-  const logs = await getContractEvents(client, {
-    address: resolver,
-    abi: permissionedResolverAbi,
-    eventName: "TextUpdated",
-    args: { keyHash: [ON_STAGE_KEY, mcpKey] },
-    fromBlock: opts.fromBlock,
-    toBlock: opts.toBlock ?? "latest",
-    strict: true,
-  });
+  // Chunked, on `opts.logsClient` if given: Alchemy's free tier allows only 10 blocks per eth_getLogs.
+  const { logs } = await stageTextLogs(client, name, { ...opts, keys: [ON_STAGE_KEY, mcpKey] });
 
   const endpointByTx = new Map<Hex, string>();
   for (const l of logs) if (l.args.key === mcpKey) endpointByTx.set(l.transactionHash, l.args.value);

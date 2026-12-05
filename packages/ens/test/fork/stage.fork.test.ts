@@ -256,10 +256,14 @@ describe(`packages/ens on a Sepolia fork (${STAGE})`, () => {
     expect(t[5]).toMatchObject({ sender: m1.address, memberKey: m3.address, senderIsMember: false });
     expect(t[5]!.flags).toEqual([`written by ${m1.address}, not by ${U2}'s key ${m3.address}`]);
 
-    // Default lookup reads each member name's addr; T3 hasn't created them yet, so nothing can be checked.
+    // Default lookup reads each member name's addr(60). T3 set those to the real cast keys on Sepolia, and this
+    // fork's test keys aren't them, so the same write is now flagged as not sent by the member.
     const d = await takeoverTimeline(client, STAGE, { fromBlock: bootstrapFrom });
-    expect(d[1]!.senderIsMember).toBeUndefined();
-    expect(d[1]!.flags).toEqual([`${U1} has no addr: can't check who wrote it`]);
+    const u1Key = d[1]!.memberKey;
+    expect(u1Key).toBeDefined();
+    expect(u1Key).not.toBe(m2.address);
+    expect(d[1]!.senderIsMember).toBe(false);
+    expect(d[1]!.flags).toEqual([`written by ${m2.address}, not by ${U1}'s key ${u1Key}`]);
   });
 
   it("a cast key cannot write data records or owner text keys", async () => {

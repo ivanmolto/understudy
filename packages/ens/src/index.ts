@@ -5,7 +5,7 @@ export { ROLE, ROOT_RESOURCE, adminOf, keyResource, CAST_KEYS, type CastKey } fr
 export { NETWORKS, BASE_SEPOLIA_CHAIN_ID, networkByChainId, txUrl, type Network } from "./networks.js";
 
 // ABIs (incl. TextUpdated / DataUpdated for the takeover timeline).
-export { permissionedResolverAbi, universalResolverAbi, profileAbi, erc1271Abi } from "./abi.js";
+export { permissionedResolverAbi, universalResolverAbi, profileAbi, erc1271Abi, erc8004IdentityAbi } from "./abi.js";
 
 // ERC-7930 interoperable addresses.
 export {
@@ -42,6 +42,17 @@ export {
   type Endpoint,
   type EndpointProtocol,
 } from "./agent.js";
+
+// The role in `agent-context` (Understudy's schema inside the ENSIP-26 record).
+export {
+  AGENT_CONTEXT_VERSION,
+  encodeAgentContext,
+  parseAgentContext,
+  promptHash,
+  type AgentContext,
+  type AgentTool,
+  type ToolPrice,
+} from "./agent-context.js";
 
 // ENSIP-28 owned accounts.
 export {
@@ -134,9 +145,24 @@ export {
   setTextCall,
   takeStage,
   writeOwnedAccount,
-  type AgentRegistrationRef,
   type OwnedAccount,
   type PaymentTarget,
   type StageView,
   type TakeStageResult,
 } from "./stage.js";
+
+// ENSIP-25 from the chain alone: discover registrations from the resolver's logs; check both sides of the link.
+export {
+  DEFAULT_LOG_RANGE,
+  checkRegistrationFile,
+  checkRegistrySide,
+  discoverAgentRegistrations,
+  findDeployBlock,
+  firstBlockWhere,
+  getLogsInChunks,
+  parseAgentRegistrationKey,
+  stageTextLogs,
+  type AgentRegistrationRef,
+  type Check,
+  type LogScanOpts,
+} from "./registrations.js";

@@ -25,7 +25,9 @@ import {
   type Endpoint,
   type EndpointProtocol,
 } from "./agent.js";
+import { parseAgentContext, type AgentContext } from "./agent-context.js";
 import { evmAddress, evmChainId } from "./interop.js";
+import { checkRegistrySide, type AgentRegistrationRef, type Check } from "./registrations.js";
 import type { Network } from "./networks.js";
 import {
   PAYMENT_PREFERENCE_KEY,
@@ -76,7 +78,6 @@ export const readRoles = (client: Client, resolver: Address, resource: bigint, a
 
 // ---------- resolveStage ----------
 
-export type AgentRegistrationRef = { chainId: number | bigint; registry: Address; agentId: string };
 
 export type OwnedAccount = { account: Address; check: ConsentCheck };
 
@@ -87,8 +88,11 @@ export type StageView = {
   /** The stage's own PermissionedResolver (one proxy per stage name). */
   resolver: Address;
   blockNumber: bigint;
-  /** ENSIP-26 `agent-context`: the role. `json` is set when the text parses as JSON. */
-  context: { raw: string; json?: unknown };
+  /**
+   * ENSIP-26 `agent-context`: the role. `json` is set when the text parses as JSON; `role` is the typed role
+   * (agent-context.ts), `ok: false` with a reason when it doesn't follow Understudy's schema.
+   */
+  context: { raw: string; json?: unknown; role: Decoded<AgentContext | undefined> };
   endpoints: Record<EndpointProtocol, Endpoint>;
   onStage: Decoded<OnStage | undefined> & { raw: string };
   cast: Decoded<CastEntry[]> & { raw: string };
@@ -108,8 +112,12 @@ export type StageView = {
     accounts: OwnedAccount[];
   }[];
   accountsChains: Decoded<bigint[]>;
-  /** ENSIP-25: one entry per registration asked about. */
-  registrations: (AgentRegistrationRef & { key: string; value: string; verified: boolean })[];
+  /**
+   * ENSIP-25: one entry per registration asked about (`discoverAgentRegistrations` finds them from chain).
+   * `ensSide`: the record is non-empty (ENSIP-25's own check). `registrySide`: the ERC-8004 registration file names
+   * this ENS name (registrations.ts). `verified` only when both hold.
+   */
+  registrations: (AgentRegistrationRef & { key: string; value: string; ensSide: boolean; registrySide: Check; verified: boolean })[];
 };
 
 /** Owned-account list + per-account verification for one chain. */
@@ -218,8 +226,9 @@ export async function resolveStage(
   const registrations = await Promise.all(
     (opts.agentRegistrations ?? []).map(async (r) => {
       const key = agentRegistrationKey(r.chainId, r.registry, r.agentId);
-      const value = await text(key);
-      return { ...r, key, value, verified: value !== "" };
+      const [value, registrySide] = await Promise.all([text(key), checkRegistrySide(client, network, name, r, at)]);
+      const ensSide = value !== "";
+      return { ...r, key, value, ensSide, registrySide, verified: ensSide && registrySide.ok };
     }),
   );
 
@@ -229,7 +238,7 @@ export async function resolveStage(
     network,
     resolver,
     blockNumber,
-    context: { raw: contextRaw, json },
+    context: { raw: contextRaw, json, role: parseAgentContext(contextRaw) },
     endpoints,
     onStage,
     cast,

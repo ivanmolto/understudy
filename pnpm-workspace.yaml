@@ -1,6 +1,7 @@
 packages:
   - packages/*
   - apps/*
-# scripts/spike (T0) keeps its own workspace and lockfile.
+  # scripts/ (bootstrap, key generation) is a workspace package; scripts/spike (T0) keeps its own workspace and lockfile.
+  - scripts
 allowBuilds:
   esbuild: false

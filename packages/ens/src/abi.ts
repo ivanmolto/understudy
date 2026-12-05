@@ -50,3 +50,10 @@ export const profileAbi = parseAbi([
 export const erc1271Abi = parseAbi([
   "function isValidSignature(bytes32 hash, bytes signature) view returns (bytes4)",
 ]);
+
+/** ERC-8004 IdentityRegistry reads (Sepolia getVersion "2.0.0"): the registry side of ENSIP-25. */
+export const erc8004IdentityAbi = parseAbi([
+  "function tokenURI(uint256 tokenId) view returns (string)",
+  "function ownerOf(uint256 tokenId) view returns (address)",
+  "event Registered(uint256 indexed agentId, string agentURI, address indexed owner)",
+]);

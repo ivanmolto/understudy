@@ -1,0 +1,23 @@
+{
+  "name": "@understudy/scripts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "gen-keys": "tsx gen-keys.ts",
+    "bootstrap": "tsx --conditions=understudy-source bootstrap-stage.ts",
+    "fund-cast": "tsx --conditions=understudy-source fund-cast.ts"
+  },
+  "dependencies": {
+    "@understudy/ens": "workspace:*",
+    "viem": "2.58.8"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}
