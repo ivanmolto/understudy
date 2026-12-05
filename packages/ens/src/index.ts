@@ -166,3 +166,16 @@ export {
   type Check,
   type LogScanOpts,
 } from "./registrations.js";
+
+// Signed MCP responses: {payload, signedBy, sig} by the member's hot wallet; clients check the signer against ENSIP-28.
+export {
+  RESPONSE_KIND,
+  canonicalJson,
+  recoverResponseSigner,
+  responseDigest,
+  signResponse,
+  verifyResponse,
+  type ResponsePayload,
+  type ResponsePayment,
+  type SignedResponse,
+} from "./response.js";
