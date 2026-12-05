@@ -19,7 +19,7 @@ import {
 import { sepolia } from "viem/chains";
 import { namehash, packetToBytes } from "viem/ens";
 import { env } from "./env.js";
-import { log, sepoliaTx } from "./log.js";
+import { log, txLink } from "./log.js";
 
 /** Briefing address table, Sepolia column (verified against ensdomains/contracts-v2@07e55a05 deployments/sepolia). */
 export const ADDR = {
@@ -86,7 +86,7 @@ export async function send(account: PrivateKeyAccount, call: Call, label: string
   const hash = await walletOf(account).writeContract(request as any);
   const receipt = await pub.waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") throw new Error(`${label}: tx reverted ${hash}`);
-  log(`✅ ${label} — ${account.address} — ${sepoliaTx(hash)}`);
+  log(`✅ ${label} — ${account.address} — ${txLink(hash)}`);
   return receipt;
 }
 
@@ -109,6 +109,21 @@ export async function expectRevert(account: Address, call: Call, label: string):
     return name;
   }
   throw new Error(`UNEXPECTED SUCCESS: ${label} from ${account} would have gone through`);
+}
+
+/**
+ * Broadcast a call that must revert, so the refusal is visible on Etherscan (costs a little gas).
+ * Simulates first (the revert name comes from there), then sends with a fixed gas limit, since gas estimation of a
+ * reverting call fails. Throws if the tx is mined successfully.
+ */
+export async function sendExpectingRevert(account: PrivateKeyAccount, call: Call, label: string) {
+  const name = await expectRevert(account.address, call, `${label} (simulated before broadcast)`);
+  const data = encodeFunctionData({ abi: call.abi, functionName: call.functionName, args: call.args });
+  const hash = await walletOf(account).sendTransaction({ to: call.address, data, gas: 200_000n });
+  const receipt = await pub.waitForTransactionReceipt({ hash });
+  if (receipt.status !== "reverted") throw new Error(`UNEXPECTED SUCCESS on-chain: ${label} ${hash}`);
+  log(`❌ (as expected, on-chain) ${label} — from ${account.address} — reverted: ${name} — ${txLink(hash)}`);
+  return hash;
 }
 
 /** Prove an allowed write by simulation only (no gas). */

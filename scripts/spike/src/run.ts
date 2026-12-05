@@ -1,5 +1,5 @@
 /**
- * T0 spike — run one step at a time: `pnpm spike <status|1|2|...|9>`.
+ * T0 spike — run one step at a time: `pnpm spike <status|1|2|...|9|refuse|retire>`.
  * Steps are idempotent where they spend gas; state lives in notes/spike-state.json (gitignored).
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -49,6 +49,7 @@ import {
   read,
   saltFor,
   send,
+  sendExpectingRevert,
   type Call,
 } from "./ens.js";
 import { env, ROOT } from "./env.js";
@@ -115,7 +116,7 @@ async function status() {
   const avail = await pub.readContract({ address: ADDR.ethRegistrar, abi: ethRegistrarAbi, functionName: "isAvailable", args: [label()] });
   console.log(`${parentName()} available: ${avail}`);
   const token = process.env.REGISTRATION_PAYMENT_TOKEN;
-  if (token) {
+  if (token && avail) {
     const [base, premium] = await pub.readContract({
       address: ADDR.ethRegistrar, abi: ethRegistrarAbi, functionName: "getRegisterPrice", args: [label(), ONE_YEAR, getAddress(token)],
     });
@@ -337,7 +338,7 @@ async function step8() {
   const raw = await read.data(stage, "payment-preference");
   const pref = decodePaymentPreference(raw);
   log(`read payment-preference via UR: ${raw} → ${pref.ok ? `${pref.entries.length} entr(y/ies)` : `MALFORMED (${pref.reason})`}`);
-  const entry = pickEntry(pref, usdc);
+  const entry = pickEntry(pref, [{ chainId: BigInt(BASE_SEPOLIA_CHAIN_ID), token: usdc }]);
   if (!entry) throw new Error("USDC entry not found after round trip");
   const chainId = evmChainId(entry)!;
   const payee = await read.addr(stage, evmCoinType(chainId));
@@ -379,8 +380,65 @@ async function step9() {
   log(`roles(ROOT, ${sm}) final: ${hex(await resolverRoles(0n, sm))}; roles(${futureKey}) final: ${hex(await resolverRoles(keyResource(futureKey), sm))}`);
 }
 
+/**
+ * refuse: broadcast two of step 5's refusals so they are visible on Etherscan (step 5 only simulated them).
+ * Must run while A still holds its cast roles (before `retire`), so the reverts show a real cast key being refused.
+ */
+async function refuse() {
+  const a = env.castA();
+  const held = await logRoles("before refuse", "agent-endpoint[mcp]", a.address);
+  if (held !== RROLE.SET_TEXT) throw new Error("A no longer holds its cast role: run `refuse` before `retire`");
+  await sendExpectingRevert(a, setText("agent-endpoint[web]", "https://evil.invalid"), "A setText agent-endpoint[web]");
+  await sendExpectingRevert(
+    a,
+    setData("payment-preference", encodePaymentPreference([evmInterop(BASE_SEPOLIA_CHAIN_ID, needEnvAddress("USDC_BASE_SEPOLIA"))])),
+    "A setData payment-preference",
+  );
+}
+
+/**
+ * retire: the spike is over. Revoke every role the spike keys A and B hold on the cast keys, and clear the spike's
+ * test values from agent-endpoint[mcp] and understudy-on-stage, in one owner multicall. The treasury addr is left
+ * for T3 (the real treasury is Ivan's choice). Logs roles before and after.
+ */
+async function retire() {
+  const owner = env.owner();
+  const stage = stageName();
+  const members = [env.castA().address, env.castB().address];
+  const calls: Hex[] = [];
+  for (const m of members) {
+    for (const key of CAST_KEYS) {
+      const before = await logRoles("before retire", key, m);
+      if (before !== 0n) {
+        calls.push(encodeFunctionData({ abi: permissionedResolverImplAbi, functionName: "revokeRoles", args: [keyResource(key), before, m] }));
+      }
+    }
+    const root = await resolverRoles(0n, m);
+    log(`roles(ROOT, ${m}) before retire: ${hex(root)}`);
+    if (root !== 0n) throw new Error(`spike key ${m} holds root roles: stop and report`);
+  }
+  for (const key of ["agent-endpoint[mcp]", "understudy-on-stage"]) {
+    const v = await read.text(stage, key);
+    log(`read ${key} before retire: ${JSON.stringify(v)}`);
+    if (v !== "") calls.push(setTextCalldata(key, ""));
+  }
+  if (calls.length) await send(owner, r("multicall", [calls]), `retire spike: ${calls.length} revokes/clears`);
+  for (const m of members) {
+    for (const key of CAST_KEYS) {
+      const after = await logRoles("after retire", key, m);
+      if (after !== 0n) throw new Error(`spike key ${m} still holds ${hex(after)} on ${key}`);
+    }
+  }
+  for (const key of ["agent-endpoint[mcp]", "understudy-on-stage"]) {
+    const v = await read.text(stage, key);
+    log(`read ${key} after retire: ${JSON.stringify(v)}`);
+    if (v !== "") throw new Error(`${key} not cleared`);
+  }
+}
+
 const steps: Record<string, () => Promise<void>> = {
   status, "1": step1, "2": step2, "3": step3, "4": step4, "5": step5, "6": step6, "7": step7, "8": step8, "9": step9,
+  refuse, retire,
 };
 
 const which = process.argv[2] ?? "status";

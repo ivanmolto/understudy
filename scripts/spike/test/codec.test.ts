@@ -63,20 +63,40 @@ describe("ENSIP-31 payment-preference", () => {
     expect(rec).toBe(`0x${USDC_ETH.slice(2)}${USDC_BASE.slice(2)}${ETH_NATIVE.slice(2)}`);
   });
 
-  it("decodes the example and picks the earliest entry per asset", () => {
+  const USDC = [
+    { chainId: 1n, token: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" },
+    { chainId: 8453n, token: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
+  ] as const;
+
+  it("decodes the example and picks the earliest entry for the chosen asset", () => {
     const pref = decodePaymentPreference(ENSIP31_EXAMPLE);
     expect(pref.ok && pref.entries.length).toBe(3);
-    const usdcEth = pickEntry(pref, "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-    expect(usdcEth && evmChainId(usdcEth)).toBe(1n);
-    const native = pickEntry(pref, undefined);
+    const usdc = pickEntry(pref, USDC);
+    expect(usdc && evmChainId(usdc)).toBe(1n);
+    // A sender that can only pay USDC on Base gets the Base entry.
+    const usdcBase = pickEntry(pref, [USDC[1]]);
+    expect(usdcBase && evmChainId(usdcBase)).toBe(8453n);
+    const native = pickEntry(pref, [{ chainId: 1n }]);
+    expect(native && native.address.length).toBe(0);
     expect(native && evmChainId(native)).toBe(1n);
+  });
+
+  it("matches a native entry only on an accepted EVM chain", () => {
+    const pref = decodePaymentPreference(ENSIP31_EXAMPLE);
+    expect(pickEntry(pref, [{ chainId: 8453n }])).toBeUndefined();
+    // A Solana native entry (non-eip155) never matches, even listed first.
+    const solNative = "0x000100022045296998a6f8e2a784db5d9f95e18fc23f70441a1039446801089879b08c7ef000";
+    const mixed = decodePaymentPreference(`${solNative}${ETH_NATIVE.slice(2)}` as `0x${string}`);
+    expect(mixed.ok && mixed.entries.length).toBe(2);
+    const picked = pickEntry(mixed, [{ chainId: 1n }]);
+    expect(picked && picked.chainType).toBe(0);
   });
 
   it("ignores the whole record if any entry is malformed", () => {
     const bad = `${ENSIP31_EXAMPLE}0001`;
     const pref = decodePaymentPreference(bad as `0x${string}`);
     expect(pref.ok).toBe(false);
-    expect(pickEntry(pref, "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")).toBeUndefined();
+    expect(pickEntry(pref, USDC)).toBeUndefined();
   });
 
   it("treats an empty record as no preference", () => {

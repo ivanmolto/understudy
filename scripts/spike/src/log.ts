@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { ROOT } from "./env.js";
+import { env, ROOT } from "./env.js";
 
 const NOTES = resolve(ROOT, "notes");
 mkdirSync(NOTES, { recursive: true });
@@ -12,4 +12,8 @@ export function log(line: string): void {
   console.log(line);
 }
 
-export const sepoliaTx = (hash: string) => `https://sepolia.etherscan.io/tx/${hash}`;
+/** A local RPC (anvil fork): its txs never reach Sepolia, so they must not get Etherscan links. */
+const isLocalRpc = () => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(env.rpc());
+
+export const txLink = (hash: string) =>
+  isLocalRpc() ? `local fork tx ${hash} (not on Sepolia)` : `https://sepolia.etherscan.io/tx/${hash}`;

@@ -121,12 +121,27 @@ export function decodePaymentPreference(hex: Hex): PaymentPreference {
   return { ok: true, entries };
 }
 
-/** Earliest entry for a given EVM token contract (or native asset when token is undefined). */
-export function pickEntry(pref: PaymentPreference, token: Address | undefined): InteropAddress | undefined {
+/** Where the sender can pay one asset: an EVM chain, plus the token contract there (omit for the native asset). */
+export type AcceptedLocation = { chainId: bigint; token?: Address };
+
+/**
+ * ENSIP-31: the sender picks ONE asset and lists where it can pay it (e.g. USDC on Base and USDC on Ethereum);
+ * the earliest record entry matching any of those locations wins. Only eip155 entries match, and a native entry
+ * must be on an accepted chain (a native entry on another chain or chain type is a different asset).
+ */
+export function pickEntry(pref: PaymentPreference, accepted: readonly AcceptedLocation[]): InteropAddress | undefined {
   if (!pref.ok) return undefined;
-  return pref.entries.find((e) =>
-    token === undefined ? e.address.length === 0 : evmAddress(e)?.toLowerCase() === token.toLowerCase(),
-  );
+  return pref.entries.find((e) => {
+    const chainId = evmChainId(e);
+    if (chainId === undefined) return false;
+    return accepted.some(
+      (loc) =>
+        loc.chainId === chainId &&
+        (loc.token === undefined
+          ? e.address.length === 0
+          : evmAddress(e)?.toLowerCase() === loc.token.toLowerCase()),
+    );
+  });
 }
 
 /** ENSIP-11 coin type for an EVM chain (mainnet uses 60). */
