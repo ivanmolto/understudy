@@ -1,0 +1,6 @@
+packages:
+  - packages/*
+  - apps/*
+# scripts/spike (T0) keeps its own workspace and lockfile.
+allowBuilds:
+  esbuild: false

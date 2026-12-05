@@ -5,3 +5,9 @@ understudy-plan.md
 notes/
 node_modules/
 *.local.json
+dist/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+.vercel/
+.env*.local
