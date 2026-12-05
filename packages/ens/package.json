@@ -17,7 +17,8 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "fixture:roles": "tsx scripts/record-role-fixture.ts"
+    "fixture:roles": "tsx scripts/record-role-fixture.ts",
+    "test:fork": "vitest run --config vitest.fork.config.ts"
   },
   "dependencies": {
     "viem": "2.58.8"

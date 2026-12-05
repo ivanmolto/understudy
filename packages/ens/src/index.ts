@@ -1,9 +1,142 @@
-// Skeleton and we will add resolveStage, takeStage, revokeMember, owned accounts and the ENSIP codecs.
+// Roles on the stage's PermissionedResolver (checked against Sepolia in test/roles.test.ts).
+export { ROLE, ROOT_RESOURCE, adminOf, keyResource, CAST_KEYS, type CastKey } from "./roles.js";
+
+// Briefing address table.
+export { NETWORKS, BASE_SEPOLIA_CHAIN_ID, networkByChainId, txUrl, type Network } from "./networks.js";
+
+// ABIs (incl. TextUpdated / DataUpdated for the takeover timeline).
+export { permissionedResolverAbi, universalResolverAbi, profileAbi, erc1271Abi } from "./abi.js";
+
+// ERC-7930 interoperable addresses.
 export {
-  ROLE,
-  ROOT_RESOURCE,
-  adminOf,
-  keyResource,
-  CAST_KEYS,
-  type CastKey,
-} from "./roles.js";
+  EIP155,
+  MalformedInteropAddress,
+  decodeInteropAddress,
+  encodeInteropAddress,
+  evmAddress,
+  evmChainId,
+  evmInterop,
+  readInteropAddress,
+  type InteropAddress,
+} from "./interop.js";
+
+// ENSIP-31 payment preferences.
+export {
+  PAYMENT_PREFERENCE_KEY,
+  decodeEvmAddrBytes,
+  decodePaymentPreference,
+  encodePaymentPreference,
+  evmCoinType,
+  pickEntry,
+  type AcceptedLocation,
+  type PaymentPreference,
+} from "./payment.js";
+
+// ENSIP-25 / ENSIP-26 agent records.
+export {
+  AGENT_CONTEXT_KEY,
+  ENDPOINT_PROTOCOLS,
+  agentRegistrationKey,
+  endpointKey,
+  parseEndpoint,
+  type Endpoint,
+  type EndpointProtocol,
+} from "./agent.js";
+
+// ENSIP-28 owned accounts.
+export {
+  ACCOUNTS_CHAINS_KEY,
+  CONSENT_DOMAIN_NAME,
+  CONSENT_DOMAIN_VERSION,
+  CONSENT_TYPES,
+  MAX_CONSENT_WINDOW,
+  accountsKey,
+  checkProofTiming,
+  consentDigest,
+  consentTypedData,
+  decodeAccountList,
+  decodeAccountsChains,
+  decodeProof,
+  encodeAccountList,
+  encodeAccountsChains,
+  encodeProof,
+  nowSeconds,
+  proofKey,
+  signConsent,
+  verifyConsent,
+  type ConsentCheck,
+  type ConsentParams,
+  type Decoded,
+  type Proof,
+} from "./accounts.js";
+
+// Understudy's own records.
+export {
+  CAST_KEY,
+  MAX_REASON_LENGTH,
+  ON_STAGE_KEY,
+  encodeCast,
+  encodeOnStage,
+  lineUp,
+  normalizeReason,
+  parseCast,
+  parseOnStage,
+  placeInLine,
+  type CastEntry,
+  type OnStage,
+} from "./stage-records.js";
+
+// Reads through UniversalResolverV2, and typed writes.
+export { dnsEncode, findResolver, networkOf, readAddr, readData, readText, type ReadOpts } from "./read.js";
+export {
+  MainnetNotApproved,
+  TxRefused,
+  describeCall,
+  revertName,
+  sendTx,
+  type Logger,
+  type MainnetGo,
+  type MainnetPlan,
+  type SendOpts,
+  type Signer,
+  type TxRequest,
+} from "./tx.js";
+
+// Takeover timeline for the `/` page, with each write's sender checked against the member it names.
+export { memberKeyFromEns, takeoverTimeline, type MemberKeyLookup, type TimelineEntry } from "./timeline.js";
+
+// One-at-a-time writes for the Stage Manager (writeOwnedAccount / pruneExpiredAccounts are read-modify-write).
+export { createSerialQueue, type SerialQueue } from "./queue.js";
+
+// Cast endorsement of a hot wallet (Understudy's own message, not an ENSIP): only cast members get wallets listed.
+export {
+  ENDORSEMENT_DOMAIN_NAME,
+  ENDORSEMENT_DOMAIN_VERSION,
+  ENDORSEMENT_TYPES,
+  endorsementTypedData,
+  makeConsentBundle,
+  recoverEndorser,
+  signEndorsement,
+  type ConsentBundle,
+} from "./endorsement.js";
+
+// Stage helpers.
+export {
+  grantCastRoles,
+  grantStageManager,
+  isVerifiedSigner,
+  pruneExpiredAccounts,
+  readRoles,
+  resolvePayment,
+  resolveStage,
+  revokeMember,
+  setDataCall,
+  setTextCall,
+  takeStage,
+  writeOwnedAccount,
+  type AgentRegistrationRef,
+  type OwnedAccount,
+  type PaymentTarget,
+  type StageView,
+  type TakeStageResult,
+} from "./stage.js";
