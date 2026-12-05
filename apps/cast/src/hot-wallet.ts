@@ -1,11 +1,14 @@
 /**
  * The member's response-signing key: a fresh EOA generated in memory, never written to disk or logged, never funded.
- * T5 rotates it every 30 min and hands its ENSIP-28 consent (endorsed by the cast key) to the Stage Manager.
+ * Rotation (rotation.ts) makes a candidate, gets it listed under ENSIP-28 through the Stage Manager, and only then
+ * adopts it, so answers are never signed by a wallet clients can't verify yet (except before the first listing).
  */
 import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 
 export class HotWallet {
   private current: PrivateKeyAccount = privateKeyToAccount(generatePrivateKey());
+  /** Consent expiry (unix s) of the current wallet as read back on-chain; undefined until the first listing. */
+  private until: bigint | undefined;
 
   get account(): PrivateKeyAccount {
     return this.current;
@@ -15,9 +18,18 @@ export class HotWallet {
     return this.current.address;
   }
 
-  /** New wallet; the previous one stays valid on-chain until its consent lapses or the Stage Manager prunes it. */
-  rotate(): PrivateKeyAccount {
-    this.current = privateKeyToAccount(generatePrivateKey());
-    return this.current;
+  get listedUntil(): bigint | undefined {
+    return this.until;
+  }
+
+  /** A new wallet that is NOT used to sign until adopt(). */
+  candidate(): PrivateKeyAccount {
+    return privateKeyToAccount(generatePrivateKey());
+  }
+
+  /** Sign with `next` from now on. The previous wallet stays valid on-chain until its consent lapses or it's pruned. */
+  adopt(next: PrivateKeyAccount, listedUntil: bigint) {
+    this.current = next;
+    this.until = listedUntil;
   }
 }

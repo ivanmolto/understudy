@@ -41,6 +41,12 @@ export type CastConfig = {
   llmModel: string;
   /** Takeover reason-line model (5 s budget). */
   reasonModel: string;
+  /** Where hot-wallet consent bundles go (T5). Unset: the hot wallet is never listed and clients reject its answers. */
+  stageManagerUrl: string | undefined;
+  /** Hot-wallet rotation period. */
+  rotateMs: number;
+  /** ENSIP-28 consent lifetime of each hot wallet (≤ 2 h: the Stage Manager refuses longer). */
+  consentSeconds: bigint;
 };
 
 /** Thrown for a host misconfiguration: the supervisor stops instead of restarting in a loop (exit 78, EX_CONFIG). */
@@ -68,6 +74,9 @@ export const REASON_TIMEOUT_MS = 5_000;
 export function llmModels(env: NodeJS.ProcessEnv = process.env) {
   return { brief: env.CAST_LLM_MODEL || "claude-opus-5-5", reason: env.CAST_REASON_MODEL || "claude-haiku-5-5" };
 }
+
+/** The Stage Manager lists nothing longer than this. */
+export const MAX_CONSENT_MINUTES = 120;
 
 /** Two Sepolia blocks: the earlier writer's tx is mined before the next one in line re-reads. */
 export const MIN_AUDITION_STEP_MS = 24_000;
@@ -97,6 +106,28 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): CastConfig {
     );
   }
 
+  const rotateMinutes = int(env, "HOT_WALLET_ROTATE_MINUTES", 30, 1);
+  const consentMinutes = int(env, "HOT_WALLET_CONSENT_MINUTES", MAX_CONSENT_MINUTES, 2);
+  if (consentMinutes > MAX_CONSENT_MINUTES) throw new ConfigError(`HOT_WALLET_CONSENT_MINUTES must be ≤ ${MAX_CONSENT_MINUTES}`);
+  // A wallet must outlive the next rotation with room for retries, or answers go unverifiable between the two.
+  if (consentMinutes < 2 * rotateMinutes) {
+    throw new ConfigError("HOT_WALLET_CONSENT_MINUTES must be at least twice HOT_WALLET_ROTATE_MINUTES");
+  }
+  let stageManagerUrl: string | undefined;
+  if (env.STAGE_MANAGER_URL) {
+    let u: URL;
+    try {
+      u = new URL(env.STAGE_MANAGER_URL);
+    } catch {
+      throw new ConfigError("STAGE_MANAGER_URL is not a URL");
+    }
+    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname) || u.hostname.endsWith(".localhost");
+    if (u.protocol !== "https:" && !(u.protocol === "http:" && loopback)) {
+      throw new ConfigError("STAGE_MANAGER_URL must be https (plain http only on loopback)");
+    }
+    stageManagerUrl = u.toString();
+  }
+
   return {
     stage,
     member: `${label}.${stage}`,
@@ -114,5 +145,8 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): CastConfig {
     reasonTimeoutMs: REASON_TIMEOUT_MS,
     llmModel: llmModels(env).brief,
     reasonModel: llmModels(env).reason,
+    stageManagerUrl,
+    rotateMs: rotateMinutes * 60_000,
+    consentSeconds: BigInt(consentMinutes * 60),
   };
 }

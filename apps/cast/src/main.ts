@@ -9,13 +9,27 @@
 import { appendFileSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AGENT_CONTEXT_KEY, RESPONSE_KIND, nowSeconds, parseAgentContext, readText, signResponse } from "@understudy/ens";
+import { isAddressEqual } from "viem";
+import {
+  AGENT_CONTEXT_KEY,
+  RESPONSE_KIND,
+  accountsKey,
+  decodeAccountList,
+  nowSeconds,
+  parseAgentContext,
+  proofKey,
+  readData,
+  readText,
+  signResponse,
+  verifyConsent,
+} from "@understudy/ens";
 import { Understudy } from "./audition.js";
 import { bootChecks, clients, probe, readStage, takeover } from "./chain.js";
 import { ConfigError, loadRootEnv, readConfig } from "./config.js";
 import { HotWallet } from "./hot-wallet.js";
 import { anthropicLlm, llmCredentials } from "./llm.js";
 import { createMcp } from "./mcp.js";
+import { Rotation, stageManagerClient } from "./rotation.js";
 import { fetchPage } from "./page.js";
 import { KILL_EXIT_CODE, createCastServer } from "./server.js";
 import { httpFacilitator, offerCache, paymentClients, resolveOffer } from "./x402.js";
@@ -63,7 +77,40 @@ async function main() {
   log(`role "${script.name}" (prompt ${script.promptHash.slice(0, 10)}…), tools: ${script.tools.map((t) => `${t.name} @ ${t.price.amount} ${t.price.symbol} base units`).join(", ")}`);
 
   const hot = new HotWallet();
-  log(`hot wallet ${hot.address} (in memory; listed under ENSIP-28 by the Stage Manager from T5)`);
+  const recordsChainId = BigInt(await client.getChainId());
+  const rotation = cfg.stageManagerUrl
+    ? new Rotation({
+        hot,
+        castKey: cfg.castKey,
+        stage: cfg.stage,
+        recordsChainId,
+        accountChainId: recordsChainId,
+        submit: stageManagerClient(cfg.stageManagerUrl, cfg.stage),
+        confirm: async (account) => {
+          const [list, proof] = await Promise.all([
+            readData(client, cfg.stage, accountsKey(recordsChainId)),
+            readData(client, cfg.stage, proofKey(recordsChainId, account)),
+          ]);
+          const accounts = decodeAccountList(list);
+          const listed = accounts.ok && accounts.value.some((a) => isAddressEqual(a, account));
+          const check = await verifyConsent({ recordsChainId, name: cfg.stage, accountChainId: recordsChainId, account, proof, accountClient: client });
+          return { ...check, listed };
+        },
+        now: nowSeconds,
+        sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+        log,
+        consentSeconds: cfg.consentSeconds,
+        rotateMs: cfg.rotateMs,
+        backoffMs: [15_000, 30_000, 60_000, 120_000, 300_000],
+        confirmAttempts: 8,
+        confirmEveryMs: 4_000,
+      })
+    : undefined;
+  log(
+    rotation
+      ? `hot wallets: rotate every ${cfg.rotateMs / 60_000} min, consent ${Number(cfg.consentSeconds) / 60} min, listed by the Stage Manager at ${cfg.stageManagerUrl}`
+      : `⚠️ STAGE_MANAGER_URL unset: hot wallet ${hot.address} is never listed under ENSIP-28, so clients reject this member's answers`,
+  );
 
   const llm = anthropicLlm({ brief: cfg.llmModel, reason: cfg.reasonModel }, cfg.reasonTimeoutMs);
   const creds = llmCredentials();
@@ -134,6 +181,11 @@ async function main() {
       onStageMember: understudy.last.onStage?.member ?? null,
       failures: understudy.failureCount,
       hotWallet: hot.address,
+      hotWalletListedUntil: hot.listedUntil === undefined ? null : Number(hot.listedUntil),
+      // false → clients reject this member's answers (not listed yet, or the Stage Manager has been down too long).
+      hotWalletVerifiable: hot.listedUntil !== undefined && hot.listedUntil > nowSeconds(),
+      hotWalletSecondsLeft: hot.listedUntil === undefined ? null : Math.max(0, Number(hot.listedUntil - nowSeconds())),
+      rotation: rotation?.last ? { ...rotation.last, expiresAt: "expiresAt" in rotation.last ? Number(rotation.last.expiresAt) : undefined } : null,
       url: cfg.publicUrl,
       version: VERSION,
     }),
@@ -145,10 +197,13 @@ async function main() {
   await new Promise<void>((r) => server.listen(cfg.port, r));
   log(`serving /mcp, /health${cfg.killSecret ? ", /kill" : " (no /kill: CAST_KILL_SECRET unset)"} on :${cfg.port}`);
   log("curtain call: joining as an understudy; a member never writes on boot");
+  // Rotation runs beside the watcher: a slow Stage Manager never delays a probe or a takeover.
+  void rotation?.run().catch((e: Error) => log(`💥 rotation stopped: ${e.stack ?? e.message}`));
 
   let stopping = false;
   const shutdown = (sig: string) => {
     stopping = true;
+    rotation?.stop();
     log(`${sig}: closing`);
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 2_000).unref();

@@ -1,17 +1,32 @@
 /**
  * Operator CLI for the cast (reads the root .env like the members do):
- *   status [--blocks N]  who is on stage, the endpoint, each member's /health, and the takeover timeline of the last
- *                        N blocks (default 300, ≈ 1 h), from chain, with the timeline's sender checks
+ *   status [--blocks N]  who is on stage, the endpoint, its /health, the takeover timeline (whole history, or the last
+ *                        N blocks) with the timeline's sender checks, and ENSIP-28: the hot wallets listed now (each
+ *                        verified, with its consent countdown) and every change to the list (rotations and prunes)
  *   kill                 resolve agent-endpoint[mcp] from ENS and POST /kill there with CAST_KILL_SECRET
  *                        (what the "Pull the plug" button does)
  *   llm-check [URL]      both LLM calls with this machine's credentials: the takeover reason line (must come back
  *                        inside the member's 5 s budget) and one brief() of URL (default https://example.com) with the
  *                        role read from agent-context. Costs one small Haiku call and one Opus call.
  */
-import { createPublicClient, http, type PublicClient } from "viem";
+import { createPublicClient, getAddress, http, isAddressEqual, type Address, type PublicClient } from "viem";
 import { getBlockNumber } from "viem/actions";
 import { sepolia } from "viem/chains";
-import { AGENT_CONTEXT_KEY, NETWORKS, parseAgentContext, readText, takeoverTimeline, txUrl } from "@understudy/ens";
+import {
+  AGENT_CONTEXT_KEY,
+  NETWORKS,
+  accountsKey,
+  decodeAccountList,
+  nowSeconds,
+  ownedAccountsTimeline,
+  parseAgentContext,
+  proofKey,
+  readData,
+  readText,
+  takeoverTimeline,
+  txUrl,
+  verifyConsent,
+} from "@understudy/ens";
 import { healthUrl } from "./audition.js";
 import { probe, readStage } from "./chain.js";
 import { REASON_TIMEOUT_MS, llmModels, loadRootEnv } from "./config.js";
@@ -32,9 +47,11 @@ async function status(blocks: bigint | undefined) {
   console.log(`  on stage : ${s.onStage.ok ? JSON.stringify(s.onStage.value ?? null) : `MALFORMED (${s.onStage.reason})`}`);
   console.log(`  endpoint : ${s.endpoint.ok ? (s.endpoint.url ?? "(empty)") : `MALFORMED (${s.endpoint.reason})`}`);
   console.log(`  cast     : ${s.cast.ok ? s.cast.value.map((c) => `${c.priority}:${c.member}`).join("  ") : `MALFORMED (${s.cast.reason})`}`);
+  let signing: Address | undefined;
   if (s.endpoint.ok && s.endpoint.url) {
     const p = await probe(healthUrl(s.endpoint.url), 3000);
     console.log(`  /health  : ${p.ok ? `answers${p.member ? ` as ${p.member}` : ""}` : `no answer (${p.error})`}`);
+    signing = p.ok ? await hotWalletOf(s.endpoint.url) : undefined;
   }
   let fromBlock: bigint | undefined;
   if (blocks !== undefined) {
@@ -50,6 +67,53 @@ async function status(blocks: bigint | undefined) {
         `${t.endpoint ? ` endpoint ${t.endpoint}` : ""}${t.senderIsMember === true ? " ✅ sender is member key" : ""}` +
         `${t.flags.length ? ` ⚠️ ${t.flags.join("; ")}` : ""}\n      reason: ${r?.reason ?? "-"}\n      ${txUrl(NETWORKS.sepolia, t.txHash)}`,
     );
+  }
+  await ownedAccounts(s.blockNumber, fromBlock, signing);
+}
+
+/** The hot wallet the on-stage member signs with now, from its /health (informational; never trusted for checks). */
+async function hotWalletOf(endpoint: string): Promise<Address | undefined> {
+  try {
+    const j = (await (await fetch(healthUrl(endpoint), { signal: AbortSignal.timeout(3000) })).json()) as { hotWallet?: string };
+    return j.hotWallet ? getAddress(j.hotWallet) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The Stage Manager's address from its /health, to flag list writes by anyone else. */
+async function stageManagerAddress(): Promise<Address | undefined> {
+  if (!env.STAGE_MANAGER_URL) return undefined;
+  try {
+    const j = (await (await fetch(new URL("health", env.STAGE_MANAGER_URL.replace(/\/?$/, "/")), { signal: AbortSignal.timeout(3000) })).json()) as { stageManager?: string };
+    return j.stageManager ? getAddress(j.stageManager) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** ENSIP-28 on the records chain: the list now, each wallet verified, and every change to it. */
+async function ownedAccounts(blockNumber: bigint, fromBlock: bigint | undefined, signing: Address | undefined) {
+  const chainId = BigInt(NETWORKS.sepolia.chainId);
+  const now = nowSeconds();
+  const list = decodeAccountList(await readData(client, STAGE, accountsKey(chainId), { blockNumber }));
+  if (!list.ok) return console.log(`ENSIP-28 ${accountsKey(chainId)}: MALFORMED (${list.reason})`);
+  console.log(`ENSIP-28 ${accountsKey(chainId)} @ block ${blockNumber}: ${list.value.length} hot wallet(s)`);
+  for (const account of list.value) {
+    const proof = await readData(client, STAGE, proofKey(chainId, account), { blockNumber });
+    const c = await verifyConsent({ recordsChainId: chainId, name: STAGE, accountChainId: chainId, account, proof, now, accountClient: client, accountBlockNumber: blockNumber });
+    const mark = c.ok ? `✅ ${c.via}, consent ${Math.floor(Number(c.expiresAt - now) / 60)} min left` : `❌ ${c.reason}`;
+    console.log(`  ${account} ${mark}${signing && isAddressEqual(signing, account) ? "  ← the on-stage member signs with this" : ""}`);
+  }
+  if (signing && !list.value.some((a) => isAddressEqual(a, signing))) {
+    console.log(`  ⚠️ the on-stage member signs with ${signing}, which is NOT listed: clients reject its answers`);
+  }
+  const expectedWriter = await stageManagerAddress();
+  const history = await ownedAccountsTimeline(client, STAGE, { logsClient, accountChainId: chainId, fromBlock, expectedWriter });
+  console.log(`list changes ${fromBlock === undefined ? "since the stage resolver was deployed" : `since block ${fromBlock}`} (${history.length}):`);
+  for (const h of history) {
+    const diff = [...h.added.map((a) => `+${a}`), ...h.removed.map((a) => `-${a}`)].join(" ") || "(no change)";
+    console.log(`  #${h.blockNumber} ${h.accounts?.length ?? "?"} listed  ${diff}  ← ${h.sender}${h.flags.length ? ` ⚠️ ${h.flags.join("; ")}` : ""}\n      ${txUrl(NETWORKS.sepolia, h.txHash)}`);
   }
 }
 
