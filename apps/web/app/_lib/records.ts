@@ -28,6 +28,7 @@ import {
 import { clientsFor, deployBlockOf, readCallLogShared, redisFor, stageFor } from "./chain";
 import { webConfig, type NetKey } from "./config";
 import { takeBudget } from "./budget";
+import { explainNameError } from "./records-view";
 import { memoBy } from "./memo";
 
 /** Discovery scans at most this many blocks of a resolver's logs (40 × 50,000 on publicnode). Older resolvers are skipped. */
@@ -102,7 +103,7 @@ export function normalizeInput(raw: string | string[] | undefined): { ok: true; 
     if (!name.includes(".")) return { ok: false, reason: "give a full name, e.g. scribe.understudy.eth" };
     return { ok: true, name };
   } catch (e) {
-    return { ok: false, reason: `not a valid ENS name: ${(e as Error).message.split("\n")[0]}` };
+    return { ok: false, reason: explainNameError((e as Error).message) };
   }
 }
 

@@ -115,3 +115,42 @@ export function ledgerTotals(rows: readonly { amount: string; asset: string; net
   }
   return [...totals.values()];
 }
+
+/** U+200E (a left-to-right mark ENS normalization puts after quoted text) and `{hex}` code-point notes. */
+const LRM = /‎/g;
+const codePoint = (hex: string) => `U+${hex.toUpperCase().padStart(4, "0")}`;
+
+/** One character from ENSIP-15's notation: `"x"‎ {78}` (visible) or `{200D}` (invisible). */
+function describeChar(quoted: string | undefined, hex: string): string {
+  const cp = parseInt(hex, 16);
+  if (cp === 0x20) return "a space";
+  if (quoted === undefined) return `an invisible character (${codePoint(hex)})`;
+  return `“${quoted}”`;
+}
+
+/**
+ * ENS normalization (ENSIP-15, via viem's `normalize`) errors in plain words. Its messages are precise but carry
+ * notation meant for developers: `Invalid label "a b"‎: disallowed character: " "‎ {20}`. Anything unrecognised is
+ * shown with that notation stripped.
+ */
+export function explainNameError(message: string): string {
+  const m = message.split("\n")[0]!.replace(LRM, "").trim();
+  const labelled = /^Invalid label "(.*?)": (.*)$/.exec(m);
+  const label = labelled?.[1];
+  const rest = labelled ? labelled[2]! : m;
+  const where = label === undefined ? "This name" : label === "" ? "It" : `The label “${label.replace(/\{([0-9A-F]+)\}/gi, (_, h: string) => `‹${codePoint(h)}›`)}”`;
+
+  let why: string | undefined;
+  let r: RegExpExecArray | null;
+  if ((r = /^disallowed character: (?:"(.*)" )?\{([0-9A-F]+)\}$/i.exec(rest))) why = `${where} contains ${describeChar(r[1], r[2]!)}, which ENS names can’t have`;
+  else if (rest === "empty label") why = "It has an empty label: two dots in a row, or a dot at the start or end";
+  else if (rest === "underscore allowed only at start") why = `${where} has “_” after the start; underscores are only allowed at the start of a label`;
+  else if ((r = /^illegal mixture: (.+?) \+ (.+?) "(.*)" \{([0-9A-F]+)\}$/i.exec(rest)))
+    why = `${where} mixes ${r[1]} and ${r[2]} characters (${describeChar(r[3], r[4]!)}), which ENS refuses because it’s how look-alike names are made`;
+  else if ((r = /^invalid label extension: "(.*)"$/.exec(rest))) why = `${where} has “--” as its 3rd and 4th characters (“${r[1]}”), which ENS reserves`;
+  else if (rest === "illegal placement: leading combining mark") why = `${where} starts with a combining mark (an accent with no letter before it)`;
+  else if (/^illegal placement/.test(rest)) why = `${where} has a character in a place ENS doesn’t allow (${rest.replace(/^illegal placement: /, "")})`;
+
+  if (why) return `Not a valid ENS name. ${why}.`;
+  return `Not a valid ENS name: ${m.replace(/\s*\{[0-9A-F]+\}/gi, "")}`;
+}

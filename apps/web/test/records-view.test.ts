@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decodePaymentPreference, encodePaymentPreference, evmInterop } from "@understudy/ens";
-import { bitmapHex, castKeyFindings, chainLabel, explainReadError, ledgerTotals, prefRows, roleNames } from "../app/_lib/records-view";
+import { normalize } from "viem/ens";
+import { bitmapHex, castKeyFindings, chainLabel, explainNameError, explainReadError, ledgerTotals, prefRows, roleNames } from "../app/_lib/records-view";
 
 const USDC_BASE_SEPOLIA = "0x036CbD53842c5426634e7929541eC2318f3dCF7e";
 
@@ -69,5 +70,33 @@ describe("explainReadError", () => {
   });
   it("passes other errors through as errors", () => {
     expect(explainReadError("timeout", "x.eth", "sepolia")).toEqual({ missing: false, text: "Couldn’t read x.eth on Sepolia: timeout" });
+  });
+});
+
+describe("explainNameError (viem's own normalize messages, in plain words)", () => {
+  const why = (name: string) => {
+    try {
+      normalize(name);
+    } catch (e) {
+      return explainNameError((e as Error).message);
+    }
+    throw new Error(`${name} normalized`);
+  };
+  it("names the offending character and label, without ENSIP-15 notation", () => {
+    expect(why("not a name!!")).toBe("Not a valid ENS name. This name contains a space, which ENS names can’t have.");
+    expect(why("a b.eth")).toBe("Not a valid ENS name. The label “a b” contains a space, which ENS names can’t have.");
+    expect(why("a!.eth")).toBe("Not a valid ENS name. The label “a!” contains “!”, which ENS names can’t have.");
+    expect(why("a\u200db.eth")).toBe("Not a valid ENS name. The label “a‹U+200D›b” contains an invisible character (U+200D), which ENS names can’t have.");
+    expect(why("foo..eth")).toBe("Not a valid ENS name. It has an empty label: two dots in a row, or a dot at the start or end.");
+    expect(why("ab_c.eth")).toContain("underscores are only allowed at the start of a label");
+    expect(why("\u0430pple.eth")).toBe(
+      "Not a valid ENS name. The label “аpple” mixes Cyrillic and Latin characters (“p”), which ENS refuses because it’s how look-alike names are made.",
+    );
+    expect(why("ab--cd.eth")).toBe("Not a valid ENS name. The label “ab--cd” has “--” as its 3rd and 4th characters (“ab--”), which ENS reserves.");
+    expect(why("\u0301a.eth")).toContain("starts with a combining mark");
+  });
+  it("never shows the invisible mark or {hex} notes, even for messages it doesn't know", () => {
+    for (const n of ["not a name!!", "a b.eth", "a\u200db.eth", "\u0430pple.eth", "a.eth\u0301"]) expect(why(n)).not.toMatch(/\u200e|\{[0-9A-F]+\}/i);
+    expect(explainNameError('Invalid label "x"\u200e: something new "y"\u200e {79}')).toBe('Not a valid ENS name: Invalid label "x": something new "y"');
   });
 });
