@@ -98,8 +98,8 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
       </div>
 
       <footer className="muted small foot">
-        Everything here is read from {live ? "Sepolia" : "mainnet"} through the ENS UniversalResolverV2 and the stage’s PermissionedResolver logs
-        {live ? ", plus the Audience’s own call log" : ""}. Nothing is configured but where to look.
+        Everything here is read live from Sepolia: ENS records through the UniversalResolverV2, the stage’s PermissionedResolver logs, and the
+        Audience’s call log. No hard-coded values: the site only knows the stage name, and the endpoints, payee and signers all come from ENS.
       </footer>
     </main>
   );
