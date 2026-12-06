@@ -56,3 +56,20 @@ export function Clock({ at }: { at: number }) {
     </time>
   );
 }
+
+/** "1h 12m 03s left", ticking; "expired 3m ago" once past. */
+export function Countdown({ to }: { to: number }) {
+  const now = useNow();
+  if (now === null) return <time dateTime={new Date(to).toISOString()}>{`${new Date(to).toISOString().slice(11, 19)} UTC`}</time>;
+  const left = Math.round((to - now) / 1000);
+  if (left <= 0) return <span className="err-text">expired {ago(now - to)}</span>;
+  const h = Math.floor(left / 3600);
+  const m = Math.floor((left % 3600) / 60);
+  const s = left % 60;
+  return (
+    <time dateTime={new Date(to).toISOString()} title={new Date(to).toLocaleString()}>
+      {h > 0 ? `${h}h ` : ""}
+      {String(m).padStart(h > 0 ? 2 : 1, "0")}m {String(s).padStart(2, "0")}s left
+    </time>
+  );
+}

@@ -25,4 +25,18 @@ describe("memoBy (fix 3: one read per key per TTL, whatever the number of visito
     await expect(m("a")).rejects.toThrow("rpc down");
     expect(await m("a")).toBe("ok");
   });
+
+  it("holds at most maxKeys keys: expired ones go first, then the oldest", async () => {
+    let t = 0;
+    const f = vi.fn(async (k: string) => k);
+    const m = memoBy(1_000, f, () => t, 2);
+    await m("a");
+    t = 500;
+    await m("b");
+    await m("c"); // full: nothing expired yet, so the oldest ("a") goes
+    await m("b");
+    expect(f).toHaveBeenCalledTimes(3); // "b" still held
+    await m("a");
+    expect(f).toHaveBeenCalledTimes(4); // "a" was evicted, so it's read again
+  });
 });

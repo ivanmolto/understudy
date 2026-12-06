@@ -9,6 +9,16 @@ import { upstashFromEnv, type UpstashCreds } from "@understudy/ens";
 
 /** Public Sepolia RPC that serves eth_getLogs over wide ranges (50,000 blocks); Alchemy's free tier allows 10. */
 const PUBLIC_SEPOLIA = "https://ethereum-sepolia-rpc.publicnode.com";
+const PUBLIC_MAINNET = "https://ethereum-rpc.publicnode.com";
+const PUBLIC_BASE_SEPOLIA = "https://sepolia.base.org";
+
+/** Which ENS deployment a page reads. Sepolia runs the live show; mainnet holds the records only (T9). */
+export type NetKey = "sepolia" | "mainnet";
+
+/** `?net=mainnet` → mainnet; anything else → Sepolia. */
+export function netFrom(v: string | string[] | undefined): NetKey {
+  return (Array.isArray(v) ? v[0] : v) === "mainnet" ? "mainnet" : "sepolia";
+}
 
 export type WebConfig = {
   stage: string;
@@ -19,6 +29,10 @@ export type WebConfig = {
   cooldownSeconds: number;
   /** USDC on Base Sepolia (the payment-preference asset), only to label amounts in the call log. */
   usdcBaseSepolia: string | undefined;
+  /** Mainnet records (T9): the same stage name unless MAINNET_STAGE_NAME says otherwise. */
+  mainnet: { stage: string; rpcUrl: string; logsRpcUrl: string };
+  /** For the treasury's balance on /pay (the payment chain named in payment-preference). */
+  baseSepoliaRpcUrl: string;
 };
 
 export function webConfig(env: Record<string, string | undefined> = process.env): WebConfig {
@@ -32,5 +46,11 @@ export function webConfig(env: Record<string, string | undefined> = process.env)
     killSecret: env.CAST_KILL_SECRET || undefined,
     cooldownSeconds: Number.isFinite(cooldown) && cooldown >= 30 ? Math.floor(cooldown) : 180,
     usdcBaseSepolia: env.USDC_BASE_SEPOLIA || undefined,
+    mainnet: {
+      stage: env.MAINNET_STAGE_NAME || env.STAGE_NAME || `scribe.${ns}.eth`,
+      rpcUrl: env.MAINNET_RPC_URL || PUBLIC_MAINNET,
+      logsRpcUrl: env.MAINNET_LOGS_RPC_URL || env.MAINNET_RPC_URL || PUBLIC_MAINNET,
+    },
+    baseSepoliaRpcUrl: env.BASE_SEPOLIA_RPC_URL || PUBLIC_BASE_SEPOLIA,
   };
 }

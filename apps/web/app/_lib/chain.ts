@@ -6,7 +6,7 @@
 import { unstable_cache } from "next/cache";
 import { createPublicClient, http, type PublicClient } from "viem";
 import { getBlockNumber } from "viem/actions";
-import { sepolia } from "viem/chains";
+import { mainnet, sepolia } from "viem/chains";
 import {
   CAST_KEY,
   NETWORKS,
@@ -29,23 +29,37 @@ import {
   type OnStage,
   type Upstash,
 } from "@understudy/ens";
-import { webConfig, type WebConfig } from "./config";
+import { webConfig, type NetKey, type WebConfig } from "./config";
 import { memoBy } from "./memo";
 import { audienceStats, callRows, endpointView, timelineRows, unreachableLabel, type AudienceStats, type CallRow, type EndpointView, type TimelineRow } from "./views";
 
 export const network = NETWORKS.sepolia;
 
-let clients: { client: PublicClient; logsClient: PublicClient; key: string } | undefined;
-export function sepoliaClients(cfg: WebConfig = webConfig()) {
-  const key = `${cfg.rpcUrl}|${cfg.logsRpcUrl}`;
-  if (clients?.key !== key) {
-    clients = {
+/** The stage name read on `net` (mainnet may name its own, MAINNET_STAGE_NAME). */
+export function stageFor(cfg: WebConfig, net: NetKey): string {
+  return net === "mainnet" ? cfg.mainnet.stage : cfg.stage;
+}
+
+type Clients = { client: PublicClient; logsClient: PublicClient; key: string };
+const clients = new Map<NetKey, Clients>();
+/** Records client and a wide-range logs client for `net`, reused across requests. */
+export function clientsFor(net: NetKey, cfg: WebConfig = webConfig()): Clients {
+  const [chain, rpc, logs] = net === "mainnet" ? [mainnet, cfg.mainnet.rpcUrl, cfg.mainnet.logsRpcUrl] : [sepolia, cfg.rpcUrl, cfg.logsRpcUrl];
+  const key = `${rpc}|${logs}`;
+  let c = clients.get(net);
+  if (c?.key !== key) {
+    c = {
       key,
-      client: createPublicClient({ chain: sepolia, transport: http(cfg.rpcUrl, { timeout: 10_000 }) }) as PublicClient,
-      logsClient: createPublicClient({ chain: sepolia, transport: http(cfg.logsRpcUrl, { timeout: 15_000 }) }) as PublicClient,
+      client: createPublicClient({ chain, transport: http(rpc, { timeout: 10_000 }) }) as PublicClient,
+      logsClient: createPublicClient({ chain, transport: http(logs, { timeout: 15_000 }) }) as PublicClient,
     };
+    clients.set(net, c);
   }
-  return clients;
+  return c;
+}
+
+export function sepoliaClients(cfg: WebConfig = webConfig()) {
+  return clientsFor("sepolia", cfg);
 }
 
 export function redisFor(cfg: WebConfig): Upstash | undefined {
@@ -87,10 +101,19 @@ export async function readStageRecords(client: PublicClient, stage: string): Pro
   };
 }
 
-const stageMemo = memoBy(PAGE_TTL_MS, (stage) => readStageRecords(sepoliaClients().client, stage));
+const stageMemo = memoBy(PAGE_TTL_MS, (k) => {
+  const [net, stage] = splitKey(k);
+  return readStageRecords(clientsFor(net).client, stage);
+});
 /** The page's stage read, shared across visitors for 5 s. "Pull the plug" reads fresh with `readStageRecords`. */
-export function readStage(cfg: WebConfig = webConfig()): Promise<StageRead> {
-  return stageMemo(cfg.stage);
+export function readStage(cfg: WebConfig = webConfig(), net: NetKey = "sepolia"): Promise<StageRead> {
+  return stageMemo(`${net}|${stageFor(cfg, net)}`);
+}
+
+/** memo keys are `<net>|<name>`. */
+function splitKey(k: string): [NetKey, string] {
+  const i = k.indexOf("|");
+  return [k.slice(0, i) === "mainnet" ? "mainnet" : "sepolia", k.slice(i + 1)];
 }
 
 export type Health = { state: "up"; member?: string; ms: number } | { state: "down"; error: string } | { state: "not-probed"; why: string };
@@ -121,34 +144,51 @@ export async function probeHealth(view: EndpointView): Promise<Health> {
  * The stage resolver's deploy block, where the timeline scan starts. Found by bisection over archive state (~24 reads),
  * so it is cached across requests and instances, keyed by the resolver address (a new resolver means a new scan).
  */
-const deployBlockOf = unstable_cache(
-  async (rpcUrl: string, resolver: string) => {
+const deployBlockCached = unstable_cache(
+  async (net: NetKey, rpcUrl: string, resolver: string) => {
     void rpcUrl; // part of the cache key only
-    const { client } = sepoliaClients();
+    const { client } = clientsFor(net);
     return (await findDeployBlock(client, resolver as `0x${string}`)).toString();
   },
   ["understudy-stage-resolver-deploy-block"],
   { revalidate: false },
 );
 
-const timelineMemo = memoBy(10_000, async (stage) => {
+/** A resolver's deploy block on `net` (where every log scan starts), cached across requests by resolver address. */
+export async function deployBlockOf(net: NetKey, resolver: string): Promise<bigint> {
   const cfg = webConfig();
-  const { client, logsClient } = sepoliaClients(cfg);
+  return BigInt(await deployBlockCached(net, net === "mainnet" ? cfg.mainnet.rpcUrl : cfg.rpcUrl, resolver.toLowerCase()));
+}
+
+const timelineMemo = memoBy(10_000, async (k) => {
+  const [net, stage] = splitKey(k);
+  const { client, logsClient } = clientsFor(net);
   const resolver = await findResolver(client, stage);
-  const fromBlock = BigInt(await deployBlockOf(cfg.rpcUrl, resolver.toLowerCase()));
+  const fromBlock = await deployBlockOf(net, resolver);
   return timelineRows(await takeoverTimeline(client, stage, { logsClient, fromBlock }));
 });
-export function readTimeline(cfg: WebConfig = webConfig()): Promise<TimelineRow[]> {
-  return timelineMemo(cfg.stage);
+export function readTimeline(cfg: WebConfig = webConfig(), net: NetKey = "sepolia"): Promise<TimelineRow[]> {
+  return timelineMemo(`${net}|${stageFor(cfg, net)}`);
 }
 
 export type AudienceRead = { rows: CallRow[]; stats: AudienceStats; skipped: number };
 
+/** How long one Upstash read of the call log is shared by every page and visitor on an instance (the Audience writes every 20 s). */
+const CALL_LOG_TTL_MS = 10_000;
+const callLogMemo = memoBy(CALL_LOG_TTL_MS, (count) => {
+  const redis = redisFor(webConfig());
+  if (!redis) throw new Error("Upstash isn't configured");
+  return readCallLog(redis, Number(count));
+});
+/** The newest `count` Audience calls, read at most once per 10 s per count, whoever asks (/, /cast, /pay). */
+export function readCallLogShared(count: number) {
+  return callLogMemo(String(count));
+}
+
 /** Newest `show` calls for the log, and stats over the newest `window` calls. */
 export async function readAudience(cfg: WebConfig, show = 30, window = 180): Promise<AudienceRead | undefined> {
-  const redis = redisFor(cfg);
-  if (!redis) return undefined;
-  const { entries, skipped } = await readCallLog(redis, Math.max(show, window));
+  if (!redisFor(cfg)) return undefined;
+  const { entries, skipped } = await readCallLogShared(Math.max(show, window));
   return {
     rows: callRows(entries.slice(0, show), cfg.usdcBaseSepolia),
     stats: audienceStats(summarizeCallLog(entries.slice(0, window)), cfg.usdcBaseSepolia),

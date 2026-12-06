@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "cd apps/web && SEPOLIA_RPC_URL=https://sepolia.gateway.tenderly.co USDC_BASE_SEPOLIA=0x036CbD53842c5426634e7929541eC2318f3dCF7e exec pnpm exec next dev -p 3007"],
+      "port": 3007
+    }
+  ]
+}

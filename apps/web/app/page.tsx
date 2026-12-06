@@ -1,9 +1,11 @@
-import { txUrl } from "@understudy/ens";
-import { Wordmark } from "./_brand/wordmark";
+import { NETWORKS, txUrl, type Network } from "@understudy/ens";
 import { Ago, AutoRefresh, Clock } from "./_components/live";
+import { MainnetNote, Nav, ReadError } from "./_components/nav";
 import { PullThePlug } from "./_components/pull-the-plug";
-import { network, readAudience, readHealth, readStage, readTimeline, redisFor, settle, type Health, type StageRead } from "./_lib/chain";
-import { webConfig } from "./_lib/config";
+import { RogueServer } from "./_components/rogue-server";
+import { readAudience, readHealth, readStage, readTimeline, redisFor, settle, stageFor, type Health, type StageRead } from "./_lib/chain";
+import { netFrom, webConfig } from "./_lib/config";
+import { explainReadError } from "./_lib/records-view";
 import { plugState, type PlugState } from "./_lib/plug";
 import { memberLabel, paymentTxUrl, type CallRow, type TimelineRow } from "./_lib/views";
 import type { AudienceRead } from "./_lib/chain";
@@ -13,52 +15,58 @@ export const dynamic = "force-dynamic";
 
 const short = (a: string, n = 6) => (a.length > 2 * n + 2 ? `${a.slice(0, n + 2)}…${a.slice(-n)}` : a);
 
-export default async function StagePage() {
+export default async function StagePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const net = netFrom((await searchParams).net);
+  const live = net === "sepolia";
   const cfg = webConfig();
   const redis = redisFor(cfg);
+  const name = stageFor(cfg, net);
+  const network = NETWORKS[net];
 
   // The health probe chains off the stage read only, so a member that doesn't answer (up to 3 s, the moment of a
   // takeover) runs alongside the timeline and Audience reads instead of after them.
-  const stageRead = settle(readStage(cfg));
+  const stageRead = settle(readStage(cfg, net));
   const [stage, health, timeline, audience, plug] = await Promise.all([
     stageRead,
     stageRead.then((s) => (s.ok ? readHealth(s.value.endpointView) : undefined)),
-    settle(readTimeline(cfg)),
-    settle(readAudience(cfg)),
-    redis ? settle(plugState(redis)) : Promise.resolve(undefined),
+    settle(readTimeline(cfg, net)),
+    live ? settle(readAudience(cfg)) : Promise.resolve(undefined),
+    live && redis ? settle(plugState(redis)) : Promise.resolve(undefined),
   ]);
 
   return (
     <main className="page">
       <AutoRefresh seconds={15} />
+      <Nav path="/" net={net} />
       <header className="top">
-        <Wordmark size={26} />
+        <p className="pitch">When your agent goes down, the show goes on.</p>
         <p className="muted small">
-          <span className="mono">{cfg.stage}</span> on Sepolia
+          Clients only ever resolve <span className="mono">{name}</span> on {live ? "Sepolia" : "mainnet"}. Behind it, a lead and two understudies on three
+          hosts; when the one on stage stops answering, the next in line rewrites the name’s endpoint and every client follows.
           {stage.ok && (
             <>
               {" "}
-              · block <span className="mono">{stage.value.blockNumber}</span>
+              Block <span className="mono">{stage.value.blockNumber}</span>, refreshed every 15 s.
             </>
-          )}{" "}
-          · live, refreshed every 15 s
+          )}
         </p>
       </header>
+      {!live && <MainnetNote />}
 
       {stage.ok ? (
-        <OnStage stage={stage.value} health={health} name={cfg.stage} plug={plug} configured={Boolean(cfg.killSecret && redis)} cooldownSeconds={cfg.cooldownSeconds} />
+        <OnStage stage={stage.value} health={health} name={name} plug={plug} configured={Boolean(cfg.killSecret && redis)} cooldownSeconds={cfg.cooldownSeconds} live={live} />
       ) : (
-        <section className="card error">Couldn’t read the stage from ENS: {stage.error}</section>
+        <ReadError e={explainReadError(stage.error, name, net)} />
       )}
 
-      {audience.ok ? (
+      {!live ? null : audience?.ok ? (
         audience.value ? (
           <Stats audience={audience.value} />
         ) : (
           <section className="card muted">The Audience log isn’t configured on this deployment (Upstash).</section>
         )
       ) : (
-        <section className="card error">Couldn’t read the Audience log: {audience.error}</section>
+        <section className="card error">Couldn’t read the Audience log: {audience?.ok === false ? audience.error : "?"}</section>
       )}
 
       <div className="columns">
@@ -68,21 +76,30 @@ export default async function StagePage() {
             Every write to <code>understudy-on-stage</code> on the stage’s resolver (<code>TextUpdated</code> events), newest first. Each write’s
             sender is checked against the <code>addr</code> of the member it names.
           </p>
-          {timeline.ok ? <Timeline rows={timeline.value} stage={cfg.stage} /> : <p className="error">Couldn’t read the resolver’s logs: {timeline.error}</p>}
+          {timeline.ok ? (
+            <Timeline rows={timeline.value} stage={name} network={network} />
+          ) : !stage.ok ? (
+            <p className="muted">No resolver, no writes to show.</p>
+          ) : (
+            <p className="error">Couldn’t read the resolver’s logs: {timeline.error}</p>
+          )}
         </section>
 
+        {live && (
         <section className="card">
           <h2>Audience calls</h2>
           <p className="muted small">
             A paying client calls <code>brief()</code> every 20 s: it resolves the stage name, pays by name (ENSIP-31 → <code>addr</code> → x402), and checks
             the answer’s signature against the stage’s ENSIP-28 owned accounts.
           </p>
-          {audience.ok && audience.value ? <Calls rows={audience.value.rows} stage={cfg.stage} /> : <p className="muted">No calls to show.</p>}
+          {audience?.ok && audience.value ? <Calls rows={audience.value.rows} stage={name} /> : <p className="muted">No calls to show.</p>}
         </section>
+        )}
       </div>
 
       <footer className="muted small foot">
-        Everything here is read from Sepolia through the ENS UniversalResolverV2 and the stage’s PermissionedResolver logs, plus the Audience’s own call log.
+        Everything here is read from {live ? "Sepolia" : "mainnet"} through the ENS UniversalResolverV2 and the stage’s PermissionedResolver logs
+        {live ? ", plus the Audience’s own call log" : ""}. Nothing is configured but where to look.
       </footer>
     </main>
   );
@@ -95,7 +112,9 @@ function OnStage({
   plug,
   configured,
   cooldownSeconds,
+  live,
 }: {
+  live: boolean;
   stage: StageRead;
   health: Health | undefined;
   name: string;
@@ -174,16 +193,23 @@ function OnStage({
         </dl>
       </div>
 
-      <div className="hero-side">
-        <PullThePlug disabledReason={disabledReason} retryAfter={plug?.ok ? plug.value.retryAfter : 0} member={member && memberLabel(member, name)} cooldownSeconds={cooldownSeconds} />
-        {plug && !plug.ok && <p className="error small">Cooldown unavailable: {plug.error}</p>}
-        {last && (
-          <p className="muted small">
-            Last pulled <Ago at={last.at} /> on {last.member ? memberLabel(last.member, name) : "?"}
-            {last.term !== null && ` (term ${last.term})`}.
-          </p>
-        )}
-      </div>
+      {live ? (
+        <div className="hero-side">
+          <PullThePlug disabledReason={disabledReason} retryAfter={plug?.ok ? plug.value.retryAfter : 0} member={member && memberLabel(member, name)} cooldownSeconds={cooldownSeconds} />
+          {plug && !plug.ok && <p className="error small">Cooldown unavailable: {plug.error}</p>}
+          {last && (
+            <p className="muted small">
+              Last pulled <Ago at={last.at} /> on {last.member ? memberLabel(last.member, name) : "?"}
+              {last.term !== null && ` (term ${last.term})`}.
+            </p>
+          )}
+          <RogueServer />
+        </div>
+      ) : (
+        <div className="hero-side">
+          <p className="muted small">No “Pull the plug” here: nobody runs on mainnet. The live cast, its takeovers and the paying Audience are on Sepolia.</p>
+        </div>
+      )}
     </section>
   );
 }
@@ -244,7 +270,7 @@ const PHASE_LABEL: Record<TimelineRow["phase"], string> = {
   malformed: "malformed",
 };
 
-function Timeline({ rows, stage }: { rows: TimelineRow[]; stage: string }) {
+function Timeline({ rows, stage, network }: { rows: TimelineRow[]; stage: string; network: Network }) {
   if (!rows.length) return <p className="muted">No writes yet.</p>;
   return (
     <ol className="timeline">
