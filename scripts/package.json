@@ -10,7 +10,8 @@
     "bootstrap": "tsx --conditions=understudy-source bootstrap-stage.ts",
     "fund-cast": "tsx --conditions=understudy-source fund-cast.ts",
     "revoke-member": "tsx --conditions=understudy-source revoke-member.ts",
-    "ensip28-check": "tsx --conditions=understudy-source ensip28-check.ts"
+    "ensip28-check": "tsx --conditions=understudy-source ensip28-check.ts",
+    "mainnet": "tsx --conditions=understudy-source mainnet-stage.ts"
   },
   "dependencies": {
     "@understudy/ens": "workspace:*",

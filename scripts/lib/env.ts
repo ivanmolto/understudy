@@ -62,6 +62,33 @@ export const env = {
   leadUrl: () => need("BOOTSTRAP_LEAD_URL"),
 };
 
+const PUBLIC_MAINNET_RPC = "https://ethereum-rpc.publicnode.com";
+
+/** T9 (mainnet, records only). Nothing here broadcasts: scripts/mainnet-stage.ts gates every tx on Ivan's "go". */
+export const mainnetEnv = {
+  /** Real mainnet reads and sends. Never a loopback URL (that is the fork, MAINNET_FORK_RPC_URL). */
+  rpc: () => process.env.MAINNET_RPC_URL || PUBLIC_MAINNET_RPC,
+  logsRpc: () => process.env.MAINNET_LOGS_RPC_URL || PUBLIC_MAINNET_RPC,
+  /** The anvil fork of mainnet used to rehearse and record the plan. */
+  forkRpc: () => process.env.MAINNET_FORK_RPC_URL || "http://127.0.0.1:18545",
+  /** understudy.eth is reserved on mainnet ENSv2, so mainnet has its own namespace (briefing fallback). */
+  namespace: () => process.env.MAINNET_NAMESPACE || "understudyagents",
+  owner: () => keyFrom("MAINNET_OWNER_PRIVATE_KEY"),
+  /** USDC on Ethereum: pays the ETHRegistrar fee. */
+  registrationToken: () => addressFrom("MAINNET_REGISTRATION_PAYMENT_TOKEN"),
+  /** USDC on Base (8453): the mainnet payment-preference asset. */
+  usdcBase: () => addressFrom("USDC_BASE"),
+  /** The payee on Base. Default: the Sepolia treasury address. */
+  treasury: () => (process.env.MAINNET_TREASURY_ADDRESS ? addressFrom("MAINNET_TREASURY_ADDRESS") : addressFrom("TREASURY_ADDRESS")),
+  registerDays: () => {
+    const d = Number(process.env.MAINNET_REGISTER_DAYS || "28");
+    if (!Number.isInteger(d) || d < 28 || d > 366) throw new Error("MAINNET_REGISTER_DAYS must be an integer from 28 to 366");
+    return d;
+  },
+  /** Refuse to send above this gas price (gwei). */
+  maxGwei: () => Number(process.env.MAINNET_MAX_GWEI || "2"),
+};
+
 /** A local RPC (anvil fork): its txs never reach Sepolia, so its log and state go to separate files. */
 export const isLocalRpc = (url = env.rpc()) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(url);
 

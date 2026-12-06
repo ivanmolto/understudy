@@ -311,10 +311,18 @@ export async function takeStage(args: {
   log?: Logger;
   /** Mainnet only (T9's one takeover by hand): Ivan's go-gate. Without it a mainnet takeover is refused. */
   mainnetGo?: MainnetGo;
+  /**
+   * `since` for the record (unix seconds). Default: now. T9 fixes it when planning so the calldata Ivan approves is
+   * the calldata sent; it must not be in the future.
+   */
+  since?: number;
 }): Promise<TakeStageResult> {
   const { client, signer, name, member } = args;
   const endpoint = parseEndpoint(args.url);
   if (!endpoint.ok || !endpoint.url) throw new Error(`not a valid endpoint URL: ${args.url}`);
+  if (args.since !== undefined && (!Number.isSafeInteger(args.since) || args.since < 0 || BigInt(args.since) > nowSeconds())) {
+    throw new Error(`since ${args.since} is not a past unix time`);
+  }
 
   const current = parseOnStage(await readText(client, name, ON_STAGE_KEY));
   if (!current.ok) return { outcome: "stood-down", why: `understudy-on-stage is malformed: ${current.reason}` };
@@ -326,7 +334,7 @@ export async function takeStage(args: {
   const wrote: OnStage = {
     member,
     term: args.expectedTerm + 1,
-    since: Number(nowSeconds()),
+    since: args.since ?? Number(nowSeconds()),
     reason: normalizeReason(args.reason),
   };
   const resolver = await findResolver(client, name);
