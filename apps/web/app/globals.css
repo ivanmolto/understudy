@@ -54,3 +54,397 @@ a {
 .muted {
   color: var(--playbill-muted);
 }
+
+/* ---------- The stage (/) ---------- */
+
+.page {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 24px 20px 48px;
+}
+
+.small {
+  font-size: 13px;
+}
+
+.error {
+  color: var(--refused);
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  margin-bottom: 20px;
+}
+
+.top p {
+  margin: 0;
+}
+
+.card {
+  background: var(--stage-raised);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 20px;
+  margin-bottom: 16px;
+  min-width: 0;
+}
+
+.card h2 {
+  margin: 0 0 4px;
+  font-size: 22px;
+}
+
+.card > p.small {
+  margin-top: 0;
+}
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 24px;
+  border-color: var(--light);
+  box-shadow: 0 0 60px -30px var(--light);
+}
+
+.eyebrow {
+  margin: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-size: 12px;
+  color: var(--playbill-muted);
+}
+
+.member-name {
+  margin: 4px 0 0;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 64px;
+  line-height: 1;
+  font-weight: 600;
+  color: var(--light);
+}
+
+.member-name + p {
+  margin: 6px 0 0;
+}
+
+.term {
+  margin: 12px 0 0;
+  font-size: 17px;
+}
+
+.reason {
+  margin: 12px 0 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--rule);
+  color: var(--playbill-muted);
+  font-style: italic;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 18px 0 0;
+  font-size: 14px;
+}
+
+.facts dt {
+  color: var(--playbill-muted);
+}
+
+.facts dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.url {
+  overflow-wrap: anywhere;
+}
+
+.wing {
+  color: var(--wings);
+}
+
+.arrow {
+  color: var(--wings-dim);
+}
+
+.badge {
+  font-size: 12px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+
+.badge.ok {
+  color: var(--verified);
+}
+
+.badge.err {
+  color: var(--refused);
+}
+
+.badge.dim {
+  color: var(--wings);
+}
+
+.tag {
+  font-size: 11px;
+  padding: 0 6px;
+  margin-left: 6px;
+  border-radius: 4px;
+  background: var(--rule);
+  color: var(--playbill-muted);
+  white-space: nowrap;
+}
+
+/* Pull the plug */
+
+.hero-side {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+}
+
+.plug-button {
+  width: 100%;
+  padding: 16px 20px;
+  font: 600 20px var(--font-display), Georgia, serif;
+  color: var(--playbill);
+  background: var(--curtain);
+  border: 1px solid var(--curtain-deep);
+  border-radius: 8px;
+  cursor: pointer;
+  box-shadow: inset 0 -3px 0 var(--curtain-deep);
+}
+
+.plug-button:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.plug-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.plug-note,
+.plug-outcome {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--playbill-muted);
+}
+
+.plug-outcome.ok {
+  color: var(--light);
+}
+
+.plug-outcome.err {
+  color: var(--refused);
+}
+
+.hero-side > p {
+  margin: 0;
+}
+
+/* Audience stats */
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--rule);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  overflow: hidden;
+  margin-bottom: 16px;
+}
+
+.stat {
+  background: var(--stage-raised);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stat-value {
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 26px;
+  font-weight: 600;
+}
+
+.stat-value.err {
+  color: var(--refused);
+}
+
+.stat-label {
+  font-size: 12px;
+  color: var(--playbill-muted);
+}
+
+.stats > p {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 8px 16px;
+  background: var(--stage-raised);
+}
+
+/* Timeline and calls */
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.timeline,
+.calls {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.tl {
+  position: relative;
+  padding: 10px 0 12px 18px;
+  border-left: 2px solid var(--rule);
+}
+
+.tl::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 16px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--wings-dim);
+}
+
+.tl-takeover::before {
+  background: var(--curtain);
+}
+
+.tl-current::before {
+  background: var(--light);
+  box-shadow: 0 0 10px var(--light);
+}
+
+.tl-spike,
+.tl-cleared {
+  opacity: 0.6;
+}
+
+.tl-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.term-badge {
+  font: 600 12px var(--font-mono), monospace;
+  color: var(--stage);
+  background: var(--wings);
+  border-radius: 4px;
+  padding: 0 6px;
+}
+
+.tl-current .term-badge {
+  background: var(--light);
+}
+
+.tl-member {
+  font-weight: 600;
+}
+
+.tl-reason {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--playbill-muted);
+}
+
+.tl-meta {
+  margin: 4px 0 0;
+}
+
+.check.ok {
+  color: var(--verified);
+}
+
+.flags {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--light);
+}
+
+.flags.muted {
+  color: var(--playbill-muted);
+}
+
+.call {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.call:last-child {
+  border-bottom: 0;
+}
+
+.call p {
+  margin: 0;
+}
+
+.call-url {
+  overflow-wrap: anywhere;
+}
+
+.call-failed {
+  background: color-mix(in srgb, var(--refused) 6%, transparent);
+}
+
+.foot {
+  margin-top: 24px;
+  text-align: center;
+}
+
+@media (max-width: 860px) {
+  .hero,
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stat:nth-child(5) {
+    grid-column: 1 / -1;
+  }
+  .member-name {
+    font-size: 48px;
+  }
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .facts dd {
+    margin-bottom: 6px;
+  }
+  .badge {
+    white-space: normal;
+  }
+}
