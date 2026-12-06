@@ -183,10 +183,24 @@ export {
   responseDigest,
   signResponse,
   verifyResponse,
+  type ResponseEndorsement,
   type ResponsePayload,
   type ResponsePayment,
   type SignedResponse,
 } from "./response.js";
+
+// Which member answered, proven from ENS: the cast key's endorsement of the signing wallet must be the member's addr.
+export { memberProofReads, proveMember, type MemberProof, type MemberProofReads } from "./member-proof.js";
+
+// x402 settlements checked on the payment chain (Transfer + AuthorizationUsed from the token), not taken on trust.
+export {
+  checkSettlement,
+  matchSettlement,
+  settlementEventsAbi,
+  type ExpectedSettlement,
+  type SettlementCheck,
+  type SettlementReceipt,
+} from "./settlement.js";
 
 // ENSIP-28 history: every write to accounts[<chainId>], with the wallets added and dropped (rotations on-chain).
 export { ownedAccountsTimeline, type OwnedAccountsEntry } from "./owned-timeline.js";

@@ -164,6 +164,8 @@ async function main() {
         kind: RESPONSE_KIND,
         stage: cfg.stage,
         member: cfg.member,
+        // Proves `member`: the cast key's endorsement of this wallet (clients check it against the member's addr).
+        endorsement: hot.endorsement,
         term: understudy.last.onStage?.term ?? null,
         onStage: onStageNow(),
         tool,

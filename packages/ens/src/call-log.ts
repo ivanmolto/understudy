@@ -23,16 +23,29 @@ export type CallLogEntry = {
   endpoint: string | null;
   /** understudy-on-stage at that block. */
   onStage: { member: string; term: number } | null;
-  /** From the signed answer (null when there was no answer). */
+  /**
+   * The member that answered, PROVEN from ENS (proveMember: the cast key's endorsement of the signing wallet is that
+   * member's `addr`). null when there was no answer or the claim couldn't be proven; the claim itself is `memberClaim`.
+   */
   member: string | null;
+  /** The member the signed answer says it is (unproven on its own: ENSIP-28 doesn't say whose a wallet is). */
+  memberClaim?: string | null;
   signer: string | null;
-  /** The signer is a verified ENSIP-28 owned account of the stage (consent valid), and the payload is for this call. */
+  /**
+   * The signer is a verified ENSIP-28 owned account of the stage (consent valid), the payload is for this call, and
+   * its member claim isn't contradicted by ENS.
+   */
   verified: boolean;
-  /** Why it didn't verify (or the re-read that made it verify). */
+  /** Why it didn't verify (or the re-read that made it verify, or why the member stays unproven). */
   verifyNote?: string;
-  /** Paid over x402 to the payee resolved by name (ENSIP-31 + addr), settled on-chain. */
+  /**
+   * Paid over x402 to the payee resolved by name (ENSIP-31 + addr), and the settlement tx checked on the payment chain:
+   * it succeeded and the token moved exactly that amount from the Audience to that payee, using the Audience's own
+   * EIP-3009 authorization (checkSettlement).
+   */
   paid: boolean;
-  payment: { network: string; asset: string; payTo: string; amount: string; transaction: string } | null;
+  /** The settlement the member reported; `block` is set once it was confirmed on the payment chain. */
+  payment: { network: string; asset: string; payTo: string; amount: string; transaction: string; block?: string } | null;
   latencyMs: number;
   /** Answered, verified, and paid (or the tool is free). */
   ok: boolean;

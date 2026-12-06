@@ -18,12 +18,21 @@ export const RESPONSE_KIND = "understudy/response@1";
 
 export type ResponsePayment = { transaction: string; network: string; payer: string };
 
+/**
+ * The cast key's endorsement of the hot wallet that signs this answer (endorsement.ts; the same one the Stage Manager
+ * checked before listing it). With it a client proves WHICH member answered: the endorser must be the `addr` of the
+ * member named in the payload (member-proof.ts). Chain id and expiry as base-10 strings (JSON has no bigint).
+ */
+export type ResponseEndorsement = { accountChainId: string; expiresAt: string; signature: Hex };
+
 export type ResponsePayload = {
   kind: typeof RESPONSE_KIND;
   /** The stage name the answer is given under. */
   stage: string;
-  /** The cast member that answered (its ENS name). */
+  /** The cast member that answered (its ENS name). A claim until proveMember checks `endorsement` against ENS. */
   member: string;
+  /** Proof of `member` (absent from older members: the claim then stays unproven). */
+  endorsement?: ResponseEndorsement;
   /** The on-stage term the member last read, and whether it was on stage then. */
   term: number | null;
   onStage: boolean;

@@ -58,8 +58,9 @@ export class Rotation {
     const next = d.hot.candidate();
     const expiresAt = d.now() + d.consentSeconds;
     let answer: SubmitAnswer;
+    let bundle: ConsentBundle;
     try {
-      const bundle = await makeConsentBundle(next, d.castKey, {
+      bundle = await makeConsentBundle(next, d.castKey, {
         recordsChainId: d.recordsChainId,
         name: d.stage,
         accountChainId: d.accountChainId,
@@ -87,7 +88,11 @@ export class Rotation {
     if (check.expiresAt !== expiresAt) {
       return { ok: false, error: `${next.address} is listed with expiry ${check.expiresAt}, not the ${expiresAt} it signed` };
     }
-    d.hot.adopt(next, expiresAt);
+    d.hot.adopt(next, expiresAt, {
+      accountChainId: d.accountChainId.toString(10),
+      expiresAt: expiresAt.toString(10),
+      signature: bundle.endorsement,
+    });
     return { ok: true, account: next.address, expiresAt, hash: answer.hash };
   }
 

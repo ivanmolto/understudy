@@ -12,7 +12,7 @@
  */
 import { createPublicClient, formatUnits, http, type PublicClient } from "viem";
 import { sepolia } from "viem/chains";
-import { pushCallLog, resolveStage, upstash, type CallLogEntry, type Upstash } from "@understudy/ens";
+import { checkSettlement, memberProofReads, proveMember, pushCallLog, resolveStage, upstash, type CallLogEntry, type Upstash } from "@understudy/ens";
 import { performCall, type CallDeps } from "./call.js";
 import { ConfigError, loadRootEnv, readConfig } from "./config.js";
 import { callTool } from "./mcp-client.js";
@@ -26,11 +26,11 @@ const ts = () => new Date().toISOString().slice(11, 19);
 const log = (line: string) => console.log(`${ts()} ${line}`);
 
 function describe(e: CallLogEntry): string {
-  const who = e.member ?? e.onStage?.member ?? "?";
+  const who = e.member ?? (e.memberClaim ? `${e.memberClaim} (unproven)` : (e.onStage?.member ?? "?"));
   const term = e.onStage ? `term ${e.onStage.term}` : "term ?";
   const base = `${e.ok ? "✅" : "❌"} ${who} (${term}) ${e.latencyMs} ms ${e.url}`;
   if (!e.ok) return `${base}\n         failed at ${e.failedAt}: ${e.error}${e.signer ? ` (signer ${e.signer})` : ""}`;
-  const paid = e.payment ? ` paid ${e.payment.amount} → ${e.payment.payTo} tx ${e.payment.transaction}` : " free";
+  const paid = e.payment ? ` paid ${e.payment.amount} → ${e.payment.payTo} tx ${e.payment.transaction} (confirmed in block ${e.payment.block})` : " free";
   return `${base}${e.model ? ` [${e.model}]` : ""}\n         signer ${e.signer} ✅ ENSIP-28${paid}${e.verifyNote ? `\n         note: ${e.verifyNote}` : ""}`;
 }
 
@@ -48,6 +48,7 @@ async function main() {
   for (const [id, url] of cfg.paymentRpcUrls) paymentClients.set(id, createPublicClient({ transport: http(url) }) as PublicClient);
   const paymentClient = (id: bigint) => paymentClients.get(id);
   const tokenInfo = tokenInfoCache(paymentClient);
+  const reads = memberProofReads(client);
 
   const deps: CallDeps = {
     accepted: cfg.accepted,
@@ -55,6 +56,11 @@ async function main() {
     resolve: () => resolveStage(client, cfg.stage),
     callTool: (endpoint, name, args, opts) => callTool(endpoint, name, args, opts),
     tokenInfo,
+    checkSettlement: async (chainId, tx, expected) => {
+      const pc = paymentClient(chainId);
+      return pc ? checkSettlement(pc, tx, expected) : { ok: false, kind: "unreadable", reason: `no RPC for chain ${chainId}` };
+    },
+    proveMember: (view, signed) => proveMember(view, signed, reads),
     nowMs: () => Date.now(),
     callTimeoutMs: cfg.callTimeoutMs,
     offerTimeoutMs: cfg.offerTimeoutMs,

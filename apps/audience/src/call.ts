@@ -1,10 +1,20 @@
 /**
  * One Audience call (plan T6): resolve the stage name, call `brief(url)` on whatever endpoint it names, pay by name
- * over x402, verify the signed answer against the stage's ENSIP-28 owned accounts, and describe it all in one
- * CallLogEntry. Never throws: every failure is an entry with `failedAt` and the reason.
+ * over x402, check the settlement on the payment chain, verify the signed answer against the stage's ENSIP-28 owned
+ * accounts, prove which member answered, and describe it all in one CallLogEntry. Never throws: every failure is an
+ * entry with `failedAt` and the reason.
  */
-import type { LocalAccount } from "viem";
-import { verifyResponse, type AcceptedLocation, type CallLogEntry, type SignedResponse, type StageView } from "@understudy/ens";
+import type { Hex, LocalAccount } from "viem";
+import {
+  verifyResponse,
+  type AcceptedLocation,
+  type CallLogEntry,
+  type ExpectedSettlement,
+  type MemberProof,
+  type SettlementCheck,
+  type SignedResponse,
+  type StageView,
+} from "@understudy/ens";
 import { McpCallError, resultText, type ToolResult } from "./mcp-client.js";
 import {
   PAYMENT_META,
@@ -32,6 +42,10 @@ export type CallDeps = {
     opts: { meta?: Record<string, unknown>; timeoutMs: number },
   ): Promise<ToolResult>;
   tokenInfo(chainId: bigint, token: `0x${string}`): Promise<TokenInfo>;
+  /** The settlement tx on the payment chain (checkSettlement): never take the facilitator's word for it. */
+  checkSettlement(chainId: bigint, transaction: Hex, expected: ExpectedSettlement): Promise<SettlementCheck>;
+  /** Which member answered, from ENS at the view's block (proveMember). */
+  proveMember(view: StageView, signed: SignedResponse): Promise<MemberProof>;
   nowMs(): number;
   callTimeoutMs: number;
   offerTimeoutMs: number;
@@ -120,6 +134,7 @@ export async function performCall(d: CallDeps, url: string): Promise<CallLogEntr
   let meta: Record<string, unknown> | undefined;
   let offer: PaymentRequirements | undefined;
   let chainId: bigint | undefined;
+  let nonce: Hex | undefined;
   if (!free) {
     const want = expectedPayment(view, tool, d.accepted);
     if (!want.ok) return done("offer", want.reason);
@@ -148,6 +163,7 @@ export async function performCall(d: CallDeps, url: string): Promise<CallLogEntr
       resource: pr.resource,
       nowSeconds: Math.floor(d.nowMs() / 1000),
     });
+    nonce = payment.payload.authorization.nonce;
     meta = { [PAYMENT_META]: payment };
   }
 
@@ -162,23 +178,34 @@ export async function performCall(d: CallDeps, url: string): Promise<CallLogEntr
     const pr = parsePaymentRequired(res.structuredContent, resultText(res));
     return pr ? done("pay", pr.error ?? "payment refused") : done("answer", resultText(res).slice(0, 300) || "tool error");
   }
-  if (!free && offer) {
+  if (!free && offer && chainId !== undefined) {
     const s = settlementOf(res._meta, d.payer.address);
     if (s) {
-      entry.paid = true;
       entry.payment = { network: s.network || offer.network, asset: offer.asset, payTo: offer.payTo, amount: offer.amount, transaction: s.transaction };
+      // Paid means paid on-chain: the token moved exactly this amount from us to the payee by name, with our authorization.
+      const c = await d.checkSettlement(chainId, s.transaction as Hex, {
+        asset: offer.asset as Hex,
+        from: d.payer.address,
+        to: offer.payTo as Hex,
+        amount: BigInt(offer.amount),
+        nonce,
+      });
+      if (!c.ok) return done("pay", `settlement ${s.transaction} not confirmed on ${entry.payment.network}: ${c.reason}`);
+      entry.paid = true;
+      entry.payment.block = c.blockNumber.toString();
     }
   }
   const signed = res.structuredContent;
   if (!isSignedResponse(signed)) return done("answer", "the answer is not a signed response {payload, signedBy, sig}");
   entry.signer = signed.signedBy;
-  entry.member = typeof signed.payload.member === "string" ? signed.payload.member : null;
+  entry.memberClaim = typeof signed.payload.member === "string" ? signed.payload.member : null;
   entry.excerpt = excerptOf(signed.payload.result);
   const model = (signed.payload.result as { model?: unknown } | null)?.model;
   if (typeof model === "string") entry.model = model.slice(0, 80);
 
   // 4. Trust follows the name: the signer must be a verified ENSIP-28 owned account of the stage.
   let v = await verifyResponse(view, signed);
+  let verifiedAt = view;
   const notes: string[] = [];
   if (!v.ok && / is not a verified owned account /.test(v.reason)) {
     // A member switches to a new hot wallet only once it is listed, which may be after the block we resolved at.
@@ -187,6 +214,7 @@ export async function performCall(d: CallDeps, url: string): Promise<CallLogEntr
       const again = await verifyResponse(fresh, signed);
       if (again.ok) notes.push(`listed after block ${view.blockNumber}; verified at block ${fresh.blockNumber}`);
       v = again;
+      verifiedAt = fresh;
     } catch (e) {
       notes.push(`re-read failed: ${msg(e)}`);
     }
@@ -202,12 +230,20 @@ export async function performCall(d: CallDeps, url: string): Promise<CallLogEntr
     p.tool !== TOOL ? `answer is for tool ${String(p.tool)}`
     : p.args?.url !== url ? `answer is for ${String(p.args?.url)}, not ${url}`
     : !(skew <= MAX_SIGNED_AT_SKEW_SECONDS) ? `signedAt is ${skew}s off`
-    : entry.paid && p.payment?.transaction !== entry.payment?.transaction ? "signed payment ≠ the settlement we got"
+    : entry.payment && p.payment?.transaction !== entry.payment.transaction ? "signed payment ≠ the settlement we got"
     : undefined;
   if (binding) {
     entry.verifyNote = [binding, ...notes].join("; ");
     return done("verify", binding);
   }
+  // Who answered: proven from ENS, or left unproven; an answer whose proof contradicts its claim is rejected.
+  const who = await d.proveMember(verifiedAt, signed);
+  if (who.ok) entry.member = who.member;
+  else if (who.kind === "mismatch") {
+    const why = `member claim ${String(entry.memberClaim)}: ${who.reason}`;
+    entry.verifyNote = [why, ...notes].join("; ");
+    return done("verify", why);
+  } else notes.push(`member ${String(entry.memberClaim)} not proven: ${who.reason}`);
   entry.verified = true;
   if (entry.onStage && entry.member && entry.member !== entry.onStage.member) notes.push(`answered by ${entry.member} while ENS names ${entry.onStage.member}`);
   if (notes.length) entry.verifyNote = notes.join("; ");
