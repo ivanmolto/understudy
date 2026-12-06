@@ -30,6 +30,8 @@ import {
   type Upstash,
 } from "@understudy/ens";
 import { webConfig, type NetKey, type WebConfig } from "./config";
+import { readErrorText } from "./errors";
+import { recordsTransport } from "./transport";
 import { memoBy } from "./memo";
 import { audienceStats, callRows, endpointView, timelineRows, unreachableLabel, type AudienceStats, type CallRow, type EndpointView, type TimelineRow } from "./views";
 
@@ -44,13 +46,14 @@ type Clients = { client: PublicClient; logsClient: PublicClient; key: string };
 const clients = new Map<NetKey, Clients>();
 /** Records client and a wide-range logs client for `net`, reused across requests. */
 export function clientsFor(net: NetKey, cfg: WebConfig = webConfig()): Clients {
-  const [chain, rpc, logs] = net === "mainnet" ? [mainnet, cfg.mainnet.rpcUrl, cfg.mainnet.logsRpcUrl] : [sepolia, cfg.rpcUrl, cfg.logsRpcUrl];
-  const key = `${rpc}|${logs}`;
+  const [chain, rpc, logs, backup] =
+    net === "mainnet" ? [mainnet, cfg.mainnet.rpcUrl, cfg.mainnet.logsRpcUrl, undefined] : [sepolia, cfg.rpcUrl, cfg.logsRpcUrl, cfg.rpcFallbackUrl];
+  const key = `${rpc}|${logs}|${backup}`;
   let c = clients.get(net);
   if (c?.key !== key) {
     c = {
       key,
-      client: createPublicClient({ chain, transport: http(rpc, { timeout: 10_000 }) }) as PublicClient,
+      client: createPublicClient({ chain, transport: recordsTransport(rpc, backup) }) as PublicClient,
       logsClient: createPublicClient({ chain, transport: http(logs, { timeout: 15_000 }) }) as PublicClient,
     };
     clients.set(net, c);
@@ -201,6 +204,6 @@ export async function settle<T>(p: Promise<T>): Promise<{ ok: true; value: T } |
   try {
     return { ok: true, value: await p };
   } catch (e) {
-    return { ok: false, error: (e as Error).message.split("\n")[0] ?? "error" };
+    return { ok: false, error: readErrorText(e) };
   }
 }

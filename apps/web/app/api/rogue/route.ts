@@ -1,5 +1,6 @@
 import { resolveStage } from "@understudy/ens";
 import { redisFor, sepoliaClients } from "../../_lib/chain";
+import { readErrorText } from "../../_lib/errors";
 import { webConfig } from "../../_lib/config";
 import { checkRogue } from "../../_lib/rogue";
 
@@ -17,6 +18,6 @@ export async function POST(req: Request) {
     });
     return Response.json(body, { status, headers: { "cache-control": "no-store" } });
   } catch (e) {
-    return Response.json({ ok: false, error: (e as Error).message.split("\n")[0] }, { status: 502 });
+    return Response.json({ ok: false, error: readErrorText(e) }, { status: 502 });
   }
 }

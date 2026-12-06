@@ -78,7 +78,7 @@ export default async function StagePage({ searchParams }: { searchParams: Promis
           </p>
           {timeline.ok ? (
             <Timeline rows={timeline.value} stage={name} network={network} />
-          ) : !stage.ok ? (
+          ) : !stage.ok && explainReadError(stage.error, name, net).missing ? (
             <p className="muted">No resolver, no writes to show.</p>
           ) : (
             <p className="error">Couldn’t read the resolver’s logs: {timeline.error}</p>

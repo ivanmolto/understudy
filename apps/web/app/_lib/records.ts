@@ -26,6 +26,7 @@ import {
   type StageView,
 } from "@understudy/ens";
 import { clientsFor, deployBlockOf, readCallLogShared, redisFor, stageFor } from "./chain";
+import { readErrorText } from "./errors";
 import { webConfig, type NetKey } from "./config";
 import { takeBudget } from "./budget";
 import { explainNameError } from "./records-view";
@@ -74,7 +75,7 @@ async function readName(net: NetKey, name: string): Promise<NameRead> {
       discovery = { ok: true, fromBlock, skipped: found.skipped };
     }
   } catch (e) {
-    discovery = { ok: false, reason: (e as Error).message.split("\n")[0] ?? "error" };
+    discovery = { ok: false, reason: readErrorText(e) };
   }
   const view = await resolveStage(client, name, { agentRegistrations: registrations });
   return { view, discovery };
@@ -149,13 +150,13 @@ async function readCast(net: NetKey): Promise<CastRead> {
       try {
         castKey = decodeEvmAddrBytes(await readAddr(client, member, 60n, at));
       } catch (e) {
-        return { member, priority, roles: [], castKeyError: (e as Error).message.split("\n")[0] };
+        return { member, priority, roles: [], castKeyError: readErrorText(e) };
       }
       if (!castKey) return { member, priority, roles: [], castKeyError: "no addr" };
       try {
         return { member, priority, castKey, roles: await rolesOf(castKey) };
       } catch (e) {
-        return { member, priority, castKey, roles: [], rolesError: (e as Error).message.split("\n")[0] };
+        return { member, priority, castKey, roles: [], rolesError: readErrorText(e) };
       }
     }),
   );
@@ -171,7 +172,7 @@ async function readCast(net: NetKey): Promise<CastRead> {
       })),
     );
   } catch (e) {
-    historyError = (e as Error).message.split("\n")[0];
+    historyError = readErrorText(e);
   }
 
   const counts = new Map<Address, number>();
@@ -181,7 +182,7 @@ async function readCast(net: NetKey): Promise<CastRead> {
       try {
         return { address, writes, rootBitmap: await readRoles(client, view.resolver, ROOT_RESOURCE, address, at) };
       } catch (e) {
-        return { address, writes, error: (e as Error).message.split("\n")[0] };
+        return { address, writes, error: readErrorText(e) };
       }
     }),
   );

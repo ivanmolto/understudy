@@ -1,5 +1,6 @@
 import { webConfig } from "../../_lib/config";
 import { readStageRecords, redisFor, sepoliaClients } from "../../_lib/chain";
+import { readErrorText } from "../../_lib/errors";
 import { plugState, pullThePlug } from "../../_lib/plug";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +27,6 @@ export async function POST() {
     });
     return Response.json(body, { status, headers: { "cache-control": "no-store" } });
   } catch (e) {
-    return Response.json({ ok: false, error: `Could not read the stage: ${(e as Error).message.split("\n")[0]}` }, { status: 502 });
+    return Response.json({ ok: false, error: `Could not read the stage: ${readErrorText(e)}` }, { status: 502 });
   }
 }

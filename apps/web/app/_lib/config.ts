@@ -9,6 +9,8 @@ import { upstashFromEnv, type UpstashCreds } from "@understudy/ens";
 
 /** Public Sepolia RPC that serves eth_getLogs over wide ranges (50,000 blocks); Alchemy's free tier allows 10. */
 const PUBLIC_SEPOLIA = "https://ethereum-sepolia-rpc.publicnode.com";
+/** Second Sepolia RPC, used only when the first fails. Tenderly's gateway serves historical state (publicnode doesn't). */
+const FALLBACK_SEPOLIA = "https://sepolia.gateway.tenderly.co";
 const PUBLIC_MAINNET = "https://ethereum-rpc.publicnode.com";
 const PUBLIC_BASE_SEPOLIA = "https://sepolia.base.org";
 
@@ -27,6 +29,8 @@ export function netFrom(_v: string | string[] | undefined): NetKey {
 export type WebConfig = {
   stage: string;
   rpcUrl: string;
+  /** Tried when `rpcUrl` fails (HTTP error, network error, timeout); never for a revert. */
+  rpcFallbackUrl: string;
   logsRpcUrl: string;
   upstash: UpstashCreds | undefined;
   killSecret: string | undefined;
@@ -45,6 +49,7 @@ export function webConfig(env: Record<string, string | undefined> = process.env)
   return {
     stage: env.STAGE_NAME || `scribe.${ns}.eth`,
     rpcUrl: env.SEPOLIA_RPC_URL || PUBLIC_SEPOLIA,
+    rpcFallbackUrl: env.SEPOLIA_FALLBACK_RPC_URL || FALLBACK_SEPOLIA,
     logsRpcUrl: env.SEPOLIA_LOGS_RPC_URL || PUBLIC_SEPOLIA,
     upstash: upstashFromEnv(env),
     killSecret: env.CAST_KILL_SECRET || undefined,
