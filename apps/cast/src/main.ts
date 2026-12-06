@@ -27,6 +27,7 @@ import { Understudy } from "./audition.js";
 import { bootChecks, clients, probe, readStage, takeover } from "./chain.js";
 import { ConfigError, loadRootEnv, readConfig } from "./config.js";
 import { HotWallet } from "./hot-wallet.js";
+import { NO_LLM, briefWithFallback } from "./extractive.js";
 import { anthropicLlm, llmCredentials } from "./llm.js";
 import { createMcp } from "./mcp.js";
 import { Rotation, stageManagerClient } from "./rotation.js";
@@ -117,8 +118,15 @@ async function main() {
   log(
     creds
       ? `LLM: brief ${cfg.llmModel}, reason ${cfg.reasonModel}, credentials from ${creds}`
-      : `⚠️ LLM: no Anthropic credentials found: brief() will fail (nobody is charged) and takeovers use the fixed reason. Set ANTHROPIC_API_KEY or run \`ant auth login\`, then \`pnpm --filter @understudy/cast llm-check\``,
+      : `⚠️ LLM: no Anthropic credentials found: brief() answers with extractive briefs and takeovers use the fixed reason. Set ANTHROPIC_API_KEY or run \`ant auth login\`, then \`pnpm --filter @understudy/cast llm-check\``,
   );
+  // Without credits (or with CAST_LLM_MODEL=none) brief() answers with the page's own title/description/headings,
+  // labelled model "none (extractive)": the cast keeps performing, nothing pretends to be model output.
+  const brief = briefWithFallback(
+    cfg.llmModel === NO_LLM ? undefined : (page) => llm.brief(script, page.url, page.text, page.truncated),
+    log,
+  );
+  if (cfg.llmModel === NO_LLM) log("brief(): CAST_LLM_MODEL=none, extractive briefs only (no LLM calls)");
   const facilitator = httpFacilitator(cfg.facilitatorUrl);
   const payClient = paymentClients(cfg.paymentRpcUrls);
   const offers = new Map(
@@ -147,11 +155,7 @@ async function main() {
     serverInfo: { name: `${script.name} (${cfg.member})`, version: VERSION },
     role: script,
     impls: {
-      brief: async ({ url }) => {
-        const page = await fetchPage(url!);
-        const out = await llm.brief(script, page.url, page.text, page.truncated);
-        return { url: page.url, truncated: page.truncated, model: out.model, brief: out.brief };
-      },
+      brief: async ({ url }) => brief(await fetchPage(url!)),
     },
     offer: (tool) => offers.get(tool.name)!(),
     facilitator,
@@ -169,6 +173,11 @@ async function main() {
         signedAt: Number(nowSeconds()),
       }),
     log,
+    // Before the first listing (boot) and after a lapse, answers would be signed by a wallet clients reject.
+    notReady: () =>
+      hot.listedUntil === undefined ? `hot wallet ${hot.address} is not listed under ENSIP-28 yet`
+      : hot.listedUntil <= nowSeconds() ? `hot wallet ${hot.address}'s ENSIP-28 consent has lapsed`
+      : undefined,
   });
 
   const server = createCastServer({

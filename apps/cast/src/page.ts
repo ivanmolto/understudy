@@ -1,10 +1,12 @@
 /**
  * Fetch one public web page for brief(). The URL comes from whoever pays, so the fetch is guarded: https only, no
  * credentials in the URL, every hop (redirects included, max 3) must resolve to public addresses only, 10 s timeout,
- * 2 MB cap. HTML is reduced to text for the model.
+ * 2 MB cap. HTML is reduced to text for the model; its title, description and headings are kept for the extractive
+ * fallback (extractive.ts).
  */
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { pageMeta, type PageMeta } from "./extractive.js";
 
 export const MAX_PAGE_BYTES = 2_000_000;
 export const MAX_PAGE_CHARS = 60_000;
@@ -99,8 +101,10 @@ export async function fetchPage(raw: string, fetchImpl: typeof fetch = fetch, re
       chunks.push(value);
     }
     const body = new TextDecoder().decode(Buffer.concat(chunks));
-    const text = /html/i.test(type) ? htmlToText(body) : body.trim();
+    const html = /html/i.test(type);
+    const text = html ? htmlToText(body) : body.trim();
     const truncated = size > MAX_PAGE_BYTES || text.length > MAX_PAGE_CHARS;
-    return { url: url.toString(), text: text.slice(0, MAX_PAGE_CHARS), truncated };
+    const meta: PageMeta = html ? pageMeta(body) : { headings: [] };
+    return { url: url.toString(), text: text.slice(0, MAX_PAGE_CHARS), truncated, meta };
   }
 }

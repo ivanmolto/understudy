@@ -1,7 +1,8 @@
 /**
  * The member's response-signing key: a fresh EOA generated in memory, never written to disk or logged, never funded.
  * Rotation (rotation.ts) makes a candidate, gets it listed under ENSIP-28 through the Stage Manager, and only then
- * adopts it, so answers are never signed by a wallet clients can't verify yet (except before the first listing).
+ * adopts it, so answers are never signed by a wallet clients can't verify yet (before the first listing the member
+ * refuses tool calls: mcp.ts `notReady`).
  */
 import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 

@@ -6,12 +6,15 @@
  * Paid calls follow x402 v2's MCP transport: no `_meta["x402/payment"]` → a tool result with `isError: true` carrying
  * PaymentRequired; with a payment → match it against the offer, facilitator /verify, run the tool, /settle, then
  * answer with the signed result and `_meta["x402/payment-response"]`. A tool that fails after /verify is not settled
- * (the client is not charged). Every successful answer is `{payload, signedBy, sig}` by the current hot wallet.
+ * (the client is not charged). A failed /settle with no tx is retried once while the payment window allows.
+ * Every successful answer is `{payload, signedBy, sig}` by the current hot wallet.
  */
 import type { AgentContext, AgentTool, Decoded, ResponsePayment, SignedResponse } from "@understudy/ens";
 import {
   PAYMENT_META,
   PAYMENT_RESPONSE_META,
+  PAYMENT_WINDOW_SECONDS,
+  SETTLE_TIMEOUT_MS,
   X402_VERSION,
   matchesOffer,
   type Facilitator,
@@ -47,7 +50,24 @@ export type McpDeps = {
   facilitator: Facilitator;
   sign(tool: string, args: Record<string, string>, result: unknown, payment: ResponsePayment | null): Promise<SignedResponse>;
   log(line: string): void;
+  /**
+   * Why this member can't give a verifiable answer right now (its hot wallet isn't listed under ENSIP-28 yet, or its
+   * consent lapsed), or undefined when it can. While set, every tools/call is refused BEFORE payment is verified, so
+   * a client is never charged for an answer it would reject.
+   */
+  notReady?(): string | undefined;
+  /** Pause before the one settlement retry (default SETTLE_RETRY_DELAY_MS). */
+  settleRetryDelayMs?: number;
+  /** Clock for the payment-window budget (default Date.now). */
+  now?(): number;
 };
+
+/**
+ * The public facilitator sometimes reports `invalid_exact_evm_transaction_failed` with no tx hash and moves no money
+ * (notes/FAILURES.md, T6). /settle is retried ONCE after this pause. A retry can never charge twice: the EIP-3009
+ * nonce is single-use, so if the first attempt did land, the second is refused on-chain.
+ */
+export const SETTLE_RETRY_DELAY_MS = 2_000;
 
 const text = (s: string) => [{ type: "text" as const, text: s }];
 const toolError = (message: string): ToolResult => ({ isError: true, content: text(message) });
@@ -86,6 +106,8 @@ export function createMcp(d: McpDeps) {
     }
     for (const k of Object.keys(rawArgs)) if (!(k in tool.input)) return toolError(`unknown argument ${k}`);
     const run = d.impls[tool.name]!;
+    const notReady = d.notReady?.();
+    if (notReady) return toolError(`not ready, nothing was charged: ${notReady}`);
 
     if (BigInt(tool.price.amount) === 0n) {
       const signed = await d.sign(tool.name, args, await run(args), null);
@@ -103,6 +125,8 @@ export function createMcp(d: McpDeps) {
     const mismatch = matchesOffer(payment, offer.value);
     if (mismatch) return paymentRequired(tool, offer.value, `Payment does not match the offer: ${mismatch}`);
 
+    const now = d.now ?? Date.now;
+    const startedAt = now();
     const verified = await d.facilitator.verify(payment, offer.value);
     if (!verified.isValid) {
       return paymentRequired(tool, offer.value, `Payment invalid: ${verified.invalidReason ?? "unknown"}${verified.invalidMessage ? ` (${verified.invalidMessage})` : ""}`);
@@ -116,11 +140,27 @@ export function createMcp(d: McpDeps) {
       return toolError(`${tool.name} failed, nothing was charged: ${(e as Error).message}`);
     }
 
-    let settled: SettleResponse;
-    try {
-      settled = await d.facilitator.settle(payment, offer.value);
-    } catch (e) {
-      settled = { success: false, errorReason: (e as Error).message, transaction: "", network: offer.value.network };
+    const settle = async (): Promise<SettleResponse> => {
+      try {
+        return await d.facilitator.settle(payment, offer.value);
+      } catch (e) {
+        return { success: false, errorReason: (e as Error).message, transaction: "", network: offer.value.network };
+      }
+    };
+    let settled = await settle();
+    if (!settled.success && !settled.transaction) {
+      // No tx was reported, so nothing is pending: retry once, but only while the client's authorization window
+      // still covers a whole second attempt (test/budget.test.ts keeps the first one inside it).
+      const delay = d.settleRetryDelayMs ?? SETTLE_RETRY_DELAY_MS;
+      const room = PAYMENT_WINDOW_SECONDS * 1000 - (now() - startedAt) - delay - SETTLE_TIMEOUT_MS;
+      if (room > 0) {
+        d.log(`⚠️ settlement failed for ${tool.name} (${settled.errorReason ?? "unknown"}); retrying once in ${delay / 1000}s`);
+        await new Promise((r) => setTimeout(r, delay));
+        settled = await settle();
+        if (settled.success) d.log(`settlement retry for ${tool.name} succeeded`);
+      } else {
+        d.log(`⚠️ settlement failed for ${tool.name} (${settled.errorReason ?? "unknown"}); no time left in the payment window to retry`);
+      }
     }
     if (!settled.success) {
       d.log(`⚠️ settlement failed for ${tool.name}: ${settled.errorReason ?? "unknown"}`);

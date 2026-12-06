@@ -100,11 +100,16 @@ export function anthropicLlm(models: { brief: string; reason: string }, reasonTi
           output_config: { effort: "low" },
           system:
             "You write the one-line public reason an understudy agent records on-chain when it takes over a stage name " +
-            "from a member that stopped answering. Plain language, at most 140 characters, no quotes, no markdown.",
+            "from a member that stopped answering. Write it from the new performer's side: the new performer takes " +
+            "over from the member that stopped answering, never the reverse. Plain language, at most 140 characters, " +
+            "no quotes, no markdown.",
           messages: [
             {
               role: "user",
-              content: `Understudy: ${me}\nOn stage: ${onStage.member} since term ${onStage.term}\nFailed health checks: ${failures.join(" | ")}`,
+              content:
+                `New performer (taking the stage now): ${me}\n` +
+                `Member that stopped answering (on stage since term ${onStage.term}): ${onStage.member}\n` +
+                `New term: ${onStage.term + 1}\nFailed health checks: ${failures.join(" | ")}`,
             },
           ],
         },

@@ -31,7 +31,7 @@ const payment = (over: Partial<PaymentRequirements> = {}): PaymentPayload => ({
   payload: { signature: "0x", authorization: {} },
 });
 
-function setup(over: { facilitator?: Partial<Facilitator>; run?: () => Promise<unknown>; offerOk?: boolean } = {}) {
+function setup(over: { facilitator?: Partial<Facilitator>; run?: () => Promise<unknown>; offerOk?: boolean; now?: () => number; notReady?: () => string | undefined } = {}) {
   const calls: string[] = [];
   const facilitator: Facilitator = {
     supported: async () => new Set(["eip155:84532"]),
@@ -48,6 +48,9 @@ function setup(over: { facilitator?: Partial<Facilitator>; run?: () => Promise<u
     sign: (tool, args, result, paid) =>
       signResponse(hot, { kind: RESPONSE_KIND, stage: "s", member: "u1", term: 1, onStage: true, tool, args, result, payment: paid, signedAt: 1 }),
     log: () => {},
+    settleRetryDelayMs: 0,
+    now: over.now,
+    notReady: over.notReady,
   };
   const handle = createMcp(deps);
   const call = async (params: Record<string, unknown>) => {
@@ -128,6 +131,55 @@ describe("x402 over MCP", () => {
     expect(r.isError).toBe(true);
     expect((r.structuredContent as { error: string }).error).toContain("Settlement failed: nonce_used");
     expect(JSON.stringify(r)).not.toContain('"title":"T"');
+  });
+
+  it("a failed settlement with no tx is retried once; the retry's success answers normally", async () => {
+    let n = 0;
+    const settle: Facilitator["settle"] = async () =>
+      ++n === 1
+        ? { success: false, errorReason: "invalid_exact_evm_transaction_failed", transaction: "", network: "eip155:84532" }
+        : { success: true, transaction: "0xretried", network: "eip155:84532", payer: "0xpayer" };
+    const { call } = setup({ facilitator: { settle } });
+    const r = await call({ name: "brief", arguments: { url: "https://e.com" }, _meta: { "x402/payment": payment() } });
+    expect(n).toBe(2);
+    expect(r.isError).toBeUndefined();
+    expect((r.structuredContent as SignedResponse).payload.payment?.transaction).toBe("0xretried");
+  });
+
+  it("settle is retried at most once, never when a tx is pending, never past the payment window", async () => {
+    const fail = (transaction = "") => ({ success: false, errorReason: "boom", transaction, network: "eip155:84532" });
+    let n = 0;
+    await setup({ facilitator: { settle: async () => (n++, fail()) } }).call({ name: "brief", arguments: { url: "https://e.com" }, _meta: { "x402/payment": payment() } });
+    expect(n).toBe(2);
+    n = 0;
+    const thrown = await setup({ facilitator: { settle: async () => (n++, Promise.reject(new Error("timeout"))) } }).call({
+      name: "brief",
+      arguments: { url: "https://e.com" },
+      _meta: { "x402/payment": payment() },
+    });
+    expect(n).toBe(2);
+    expect((thrown.structuredContent as { error: string }).error).toContain("Settlement failed: timeout");
+    n = 0;
+    await setup({ facilitator: { settle: async () => (n++, fail("0xpending")) } }).call({ name: "brief", arguments: { url: "https://e.com" }, _meta: { "x402/payment": payment() } });
+    expect(n).toBe(1);
+    // The tool ran long: 250 s since verify leaves no room for a 60 s settle inside the 300 s window.
+    n = 0;
+    let t = 0;
+    const slow = setup({ now: () => t, run: async () => ((t = 250_000), { brief: { title: "T" } }), facilitator: { settle: async () => (n++, fail()) } });
+    await slow.call({ name: "brief", arguments: { url: "https://e.com" }, _meta: { "x402/payment": payment() } });
+    expect(n).toBe(1);
+  });
+
+  it("hot wallet not listed yet → refused before the facilitator: nobody is charged for an answer they'd reject", async () => {
+    let reason: string | undefined = "hot wallet 0xabc is not listed under ENSIP-28 yet";
+    const { call, calls } = setup({ notReady: () => reason });
+    const r = await call({ name: "brief", arguments: { url: "https://e.com" }, _meta: { "x402/payment": payment() } });
+    expect(r.isError).toBe(true);
+    expect(r.content[0]!.text).toBe("not ready, nothing was charged: hot wallet 0xabc is not listed under ENSIP-28 yet");
+    expect(calls).toEqual([]);
+    reason = undefined;
+    await call({ name: "brief", arguments: { url: "https://e.com" }, _meta: { "x402/payment": payment() } });
+    expect(calls).toEqual(["verify", "run", "settle"]);
   });
 
   it("no usable offer from ENS (malformed payment-preference) → surfaced, no charge", async () => {
