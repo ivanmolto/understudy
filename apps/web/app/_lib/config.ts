@@ -15,9 +15,13 @@ const PUBLIC_BASE_SEPOLIA = "https://sepolia.base.org";
 /** Which ENS deployment a page reads. Sepolia runs the live show; mainnet holds the records only (T9). */
 export type NetKey = "sepolia" | "mainnet";
 
-/** `?net=mainnet` → mainnet; anything else → Sepolia. */
-export function netFrom(v: string | string[] | undefined): NetKey {
-  return (Array.isArray(v) ? v[0] : v) === "mainnet" ? "mainnet" : "sepolia";
+/**
+ * Always Sepolia: mainnet was dropped (Ivan, Sun 6 Dec) — no mainnet stage name was registered, so a mainnet view
+ * would only show an empty name. `?net=mainnet` from an old link falls back to Sepolia. The mainnet code paths stay
+ * typed but unreachable.
+ */
+export function netFrom(_v: string | string[] | undefined): NetKey {
+  return "sepolia";
 }
 
 export type WebConfig = {

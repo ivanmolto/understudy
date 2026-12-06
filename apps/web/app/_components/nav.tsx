@@ -17,7 +17,7 @@ export function withNet(href: string, net: NetKey, extra: Record<string, string>
   return q ? `${href}?${q}` : href;
 }
 
-/** Site header: wordmark, the four pages, and the Sepolia/Mainnet toggle (same page, other network). */
+/** Site header: wordmark and the four pages. Everything reads Sepolia (mainnet was dropped, Sun 6 Dec). */
 export function Nav({ path, net, keep = {} }: { path: Path; net: NetKey; keep?: Record<string, string> }) {
   return (
     <nav className="nav" aria-label="Pages">
@@ -33,13 +33,6 @@ export function Nav({ path, net, keep = {} }: { path: Path; net: NetKey; keep?: 
           </li>
         ))}
       </ul>
-      <div className="net-toggle" role="group" aria-label="Network">
-        {(["sepolia", "mainnet"] as const).map((n) => (
-          <Link key={n} href={withNet(path, n, keep)} aria-current={n === net ? "true" : undefined} className={n === net ? "on" : undefined}>
-            {n === "sepolia" ? "Sepolia" : "Mainnet"}
-          </Link>
-        ))}
-      </div>
     </nav>
   );
 }
