@@ -1,0 +1,18 @@
+# The image must never carry keys: the apps load the repo's root .env when it exists, so it stays out.
+.env
+.env.*
+!.env.example
+notes/
+CLAUDE.md
+understudy-briefing.md
+understudy-plan.md
+.git/
+.claude/
+**/node_modules/
+**/dist/
+**/.next/
+**/*.tsbuildinfo
+.vercel/
+apps/web/*
+!apps/web/package.json
+scripts/spike/
