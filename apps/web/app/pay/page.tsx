@@ -196,7 +196,7 @@ function Ledger({
         Base Sepolia: the token moved exactly that amount from it to the payee it resolved by name.
       </p>
       {totals.length > 0 && (
-        <div className="stats">
+        <div className="stats" style={{ gridTemplateColumns: `repeat(${totals.length}, minmax(0, 1fr))` }}>
           {totals.map((t) => (
             <div className="stat" key={`${t.asset}@${t.network}`}>
               <span className="stat-value">{label(t.confirmed, t.asset)}</span>
