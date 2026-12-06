@@ -3,6 +3,7 @@
  * call; understudy.show reads the same list (T8a) to show the live calls with their signature check ✅/❌. Everything
  * in an entry was observed by the Audience (ENS reads at one block, the answer, the payment); nothing is made up.
  */
+import type { SignedResponse } from "./response.js";
 import type { Upstash } from "./upstash.js";
 
 export const CALL_LOG_KEY = "understudy:audience:calls";
@@ -168,4 +169,51 @@ export function summarizeCallLog(entries: readonly CallLogEntry[]): CallLogSumma
   const lat = es.filter((e) => e.ok).map((e) => e.latencyMs).sort((a, b) => a - b);
   if (lat.length) s.latencyMs = { p50: pct(lat, 50), p95: pct(lat, 95) };
   return s;
+}
+
+// ---------- kept answers (the rogue-server replay on understudy.show) ----------
+
+/**
+ * One real answer per hot wallet, kept verbatim as the Audience received and verified it. understudy.show's rogue
+ * server replays one whose wallet the stage has since pruned, to show that a genuine cast signature stops counting once
+ * ENS stops listing the wallet. Answers are public anyway (any paying client gets them); no key is ever kept.
+ */
+export const ANSWER_LOG_KEY = "understudy:audience:answers";
+export const ANSWER_LOG_VERSION = 1;
+/** ~4 days of rotations (3 members, one new wallet each per 30 min). */
+export const ANSWER_LOG_MAX = 600;
+
+export type KeptAnswer = {
+  v: typeof ANSWER_LOG_VERSION;
+  /** Unix ms when the Audience received it. */
+  at: number;
+  /** The member it was proven to come from (null if unproven). */
+  member: string | null;
+  signed: SignedResponse;
+};
+
+export async function pushKeptAnswer(redis: Upstash, a: KeptAnswer, max = ANSWER_LOG_MAX, key = ANSWER_LOG_KEY) {
+  await redis.pipeline([
+    ["LPUSH", key, JSON.stringify(a)],
+    ["LTRIM", key, 0, max - 1],
+  ]);
+}
+
+/** Newest first; entries that don't parse are dropped. */
+export async function readKeptAnswers(redis: Upstash, count = ANSWER_LOG_MAX, key = ANSWER_LOG_KEY): Promise<KeptAnswer[]> {
+  const raw = await redis.command<unknown>(["LRANGE", key, 0, Math.max(0, count - 1)]);
+  const out: KeptAnswer[] = [];
+  for (const r of Array.isArray(raw) ? raw : []) {
+    if (typeof r !== "string") continue;
+    try {
+      const a = JSON.parse(r) as Partial<KeptAnswer>;
+      const s = a.signed as Partial<SignedResponse> | undefined;
+      if (a.v !== ANSWER_LOG_VERSION || typeof a.at !== "number" || !s || typeof s.payload !== "object" || s.payload === null) continue;
+      if (typeof s.signedBy !== "string" || typeof s.sig !== "string") continue;
+      out.push(a as KeptAnswer);
+    } catch {
+      // not JSON: skip
+    }
+  }
+  return out;
 }

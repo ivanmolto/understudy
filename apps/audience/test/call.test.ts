@@ -195,6 +195,21 @@ describe("performCall", () => {
     expect(d.settlements[0]!.expected.nonce).toMatch(/^0x[0-9a-f]{64}$/);
   });
 
+  it("hands each verified answer, verbatim, to onVerified (kept for the rogue replay); a rejected one never", async () => {
+    const hot = privateKeyToAccount(generatePrivateKey());
+    const cast = await castMember({ hot });
+    const kept: { signedBy: string; member: string | null }[] = [];
+    const d = { ...deps([stageView({ listed: [hot.address], endpoint: cast.url })]), onVerified: (s: { signedBy: string }, e: { member: string | null }) => kept.push({ signedBy: s.signedBy, member: e.member }) };
+    expect(await performCall(d, PAGE)).toMatchObject({ verified: true });
+    expect(kept).toEqual([{ signedBy: hot.address, member: `u1.${STAGE}` }]);
+
+    const rogue = privateKeyToAccount(generatePrivateKey());
+    const r = await castMember({ hot: rogue });
+    const d2 = { ...deps([stageView({ listed: [hot.address], endpoint: r.url })]), onVerified: () => kept.push({ signedBy: "rogue", member: null }) };
+    expect(await performCall(d2, PAGE)).toMatchObject({ verified: false });
+    expect(kept).toHaveLength(1);
+  });
+
   it("a settlement the payment chain doesn't confirm is not counted as paid, and the answer isn't used", async () => {
     const hot = privateKeyToAccount(generatePrivateKey());
     const cast = await castMember({ hot });

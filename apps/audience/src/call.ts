@@ -47,6 +47,8 @@ export type CallDeps = {
   /** Which member answered, from ENS at the view's block (proveMember). */
   proveMember(view: StageView, signed: SignedResponse): Promise<MemberProof>;
   nowMs(): number;
+  /** Called with each answer that verified (signer listed, bound to this call, member not contradicted). */
+  onVerified?(signed: SignedResponse, entry: CallLogEntry): void;
   callTimeoutMs: number;
   offerTimeoutMs: number;
   maxAuthorizationSeconds: number;
@@ -245,6 +247,7 @@ export async function performCall(d: CallDeps, url: string): Promise<CallLogEntr
     return done("verify", why);
   } else notes.push(`member ${String(entry.memberClaim)} not proven: ${who.reason}`);
   entry.verified = true;
+  d.onVerified?.(signed, entry);
   if (entry.onStage && entry.member && entry.member !== entry.onStage.member) notes.push(`answered by ${entry.member} while ENS names ${entry.onStage.member}`);
   if (notes.length) entry.verifyNote = notes.join("; ");
 

@@ -208,6 +208,12 @@ export { ownedAccountsTimeline, type OwnedAccountsEntry } from "./owned-timeline
 // Upstash Redis over REST (any host, Vercel serverless) and the Audience call log the site reads (T6/T8a).
 export { UpstashError, upstash, upstashFromEnv, type Upstash, type UpstashCreds } from "./upstash.js";
 export {
+  ANSWER_LOG_KEY,
+  ANSWER_LOG_MAX,
+  ANSWER_LOG_VERSION,
+  pushKeptAnswer,
+  readKeptAnswers,
+  type KeptAnswer,
   CALL_LOG_DEFAULT_MAX,
   CALL_LOG_KEY,
   CALL_LOG_VERSION,

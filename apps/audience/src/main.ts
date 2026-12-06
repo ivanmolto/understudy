@@ -12,7 +12,19 @@
  */
 import { createPublicClient, formatUnits, http, type PublicClient } from "viem";
 import { sepolia } from "viem/chains";
-import { checkSettlement, memberProofReads, proveMember, pushCallLog, resolveStage, upstash, type CallLogEntry, type Upstash } from "@understudy/ens";
+import {
+  ANSWER_LOG_VERSION,
+  checkSettlement,
+  memberProofReads,
+  proveMember,
+  pushCallLog,
+  pushKeptAnswer,
+  resolveStage,
+  upstash,
+  type CallLogEntry,
+  type SignedResponse,
+  type Upstash,
+} from "@understudy/ens";
 import { performCall, type CallDeps } from "./call.js";
 import { ConfigError, loadRootEnv, readConfig } from "./config.js";
 import { callTool } from "./mcp-client.js";
@@ -50,6 +62,19 @@ async function main() {
   const tokenInfo = tokenInfoCache(paymentClient);
   const reads = memberProofReads(client);
 
+  // One real answer per hot wallet, for the rogue-server replay on understudy.show (KeptAnswer). Best effort: a failed
+  // write is retried on that wallet's next answer, and never touches the call itself.
+  const keptSigners = new Set<string>();
+  function keepAnswer(signed: SignedResponse, e: CallLogEntry) {
+    const k = signed.signedBy.toLowerCase();
+    if (!redis || keptSigners.has(k)) return;
+    keptSigners.add(k);
+    pushKeptAnswer(redis, { v: ANSWER_LOG_VERSION, at: e.at, member: e.member, signed }).catch((err: Error) => {
+      keptSigners.delete(k);
+      log(`⚠️ keeping the answer from ${signed.signedBy} failed: ${err.message}`);
+    });
+  }
+
   const deps: CallDeps = {
     accepted: cfg.accepted,
     payer: cfg.payer,
@@ -62,6 +87,7 @@ async function main() {
     },
     proveMember: (view, signed) => proveMember(view, signed, reads),
     nowMs: () => Date.now(),
+    onVerified: keepAnswer,
     callTimeoutMs: cfg.callTimeoutMs,
     offerTimeoutMs: cfg.offerTimeoutMs,
     maxAuthorizationSeconds: cfg.maxAuthorizationSeconds,

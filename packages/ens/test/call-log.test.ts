@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  ANSWER_LOG_KEY,
   CALL_LOG_KEY,
+  pushKeptAnswer,
+  readKeptAnswers,
   UpstashError,
   parseCallLogEntry,
   pushCallLog,
@@ -60,6 +63,23 @@ describe("upstash REST client", () => {
   });
   it("https only", () => {
     expect(() => upstash({ url: "http://x.upstash.io", token: "t" })).toThrow("https");
+  });
+});
+
+describe("kept answers", () => {
+  const kept = { v: 1 as const, at: 5, member: "u1", signed: { payload: { stage: "s" }, signedBy: "0xabc", sig: "0x01" } } as unknown as Parameters<typeof pushKeptAnswer>[1];
+  it("push = LPUSH + LTRIM to the cap; read keeps only well-formed answers, newest first", async () => {
+    const f = fakeUpstash((path, body) =>
+      path.endsWith("/pipeline") ? { json: (body as unknown[]).map(() => ({ result: "OK" })) } : { json: { result: [JSON.stringify(kept), "{bad", JSON.stringify({ ...kept, v: 2 }), JSON.stringify({ ...kept, signed: { payload: null } })] } },
+    );
+    const r = upstash({ url: "https://x.upstash.io", token: "t" }, f.fetchImpl);
+    await pushKeptAnswer(r, kept, 10);
+    expect(f.seen[0]!.body).toEqual([
+      ["LPUSH", ANSWER_LOG_KEY, JSON.stringify(kept)],
+      ["LTRIM", ANSWER_LOG_KEY, 0, 9],
+    ]);
+    expect(await readKeptAnswers(r, 4)).toEqual([kept]);
+    expect(f.seen[1]!.body).toEqual(["LRANGE", ANSWER_LOG_KEY, 0, 3]);
   });
 });
 
